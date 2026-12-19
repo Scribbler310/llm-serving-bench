@@ -11,7 +11,9 @@ A lab notebook. Every step lists what was done and why, the exact commands (fail
   - [0.3 Tool inventory](#03-tool-inventory)
   - [0.4 Model inventory](#04-model-inventory)
   - [0.5 Check current engine and model availability](#05-check-current-engine-and-model-availability)
-- Phase 1: Serve and baseline (not started)
+- [Phase 1: Serve and baseline](#phase-1-serve-and-baseline)
+  - [1.1 Get llama.cpp (Vulkan and ROCm builds)](#11-get-llamacpp-vulkan-and-rocm-builds)
+  - [1.2 Convert the model to a BF16 GGUF](#12-convert-the-model-to-a-bf16-gguf)
 - Phase 2: Quantization sweep (not started)
 - Phase 3: Kubernetes (not started)
 - Phase 4: Observability and load (not started)
@@ -208,3 +210,106 @@ It took about 2 minutes on this connection.
 **Files.** `models/Qwen3-4B-Instruct-2507/` holds 3 safetensors shards (3,775 + 3,803 + 96 MiB, 7.6 GiB = 8.04 GB in total), plus `config.json`, the tokenizer files and the LICENSE (Apache-2.0).
 
 **Verify.** `du -sh models/Qwen3-4B-Instruct-2507` should print about `7.6G`, and `git status` should show nothing from `models/`.
+
+
+---
+
+## Phase 1: Serve and baseline
+
+Goal: run the model on the GPU with llama.cpp, compare the Vulkan and ROCm backends, build a load generator, and measure a baseline. Then try vLLM.
+
+### 1.1 Get llama.cpp (Vulkan and ROCm builds)
+
+**What and why.** llama.cpp publishes prebuilt Windows zips for each backend, so no compiler is needed. Both GPU builds are downloaded so the backends can be compared on identical settings. The source archive of the same build supplies `convert_hf_to_gguf.py`.
+
+**Commands** (Git Bash, repo root). Build b13468 was the newest when checked on 2026-12-18.
+
+```bash
+mkdir -p vendor && cd vendor
+T=b13468
+for z in vulkan-x64 rocm-10.0-x64; do
+  curl -sL -o llama-$T-bin-win-$z.zip "https://github.com/ggml-org/llama.cpp/releases/download/$T/llama-$T-bin-win-$z.zip"
+done
+curl -sL -o llama.cpp-$T-src.tar.gz "https://github.com/ggml-org/llama.cpp/archive/refs/tags/$T.tar.gz"
+# compare against the digests GitHub lists for the release assets
+curl -s "https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/$T" | python -I -c "import sys,json; [print(a['name'], a.get('digest')) for a in json.load(sys.stdin)['assets'] if 'win-vulkan-x64' in a['name'] or 'win-rocm' in a['name']]"
+sha256sum *.zip
+mkdir -p vulkan rocm src
+unzip -q -o llama-$T-bin-win-vulkan-x64.zip -d vulkan
+unzip -q -o llama-$T-bin-win-rocm-10.0-x64.zip -d rocm
+tar -xzf llama.cpp-$T-src.tar.gz -C src --strip-components=1
+```
+
+Checksums: Vulkan `c735ad82...50d3`, ROCm `473f71d2...54af`. Both matched GitHub's digests.
+
+```powershell
+# PowerShell, repo root
+.\vendor\vulkan\llama-server.exe --list-devices
+#   Vulkan0: AMD Radeon RX 9070 XT (16304 MiB, 15419 MiB free)
+#   Vulkan1: Intel(R) Graphics (18308 MiB, 17540 MiB free)
+.\vendor\rocm\llama-server.exe --list-devices
+#   FAILED: "Available devices: (none)"
+```
+
+**Fixing the ROCm build.** `ggml-hip.dll` failed to load with Windows error 126 (a dependency is missing). Scanning the DLL for imported names showed it needs `hipblas.dll`, which the zip does not include. llama.cpp's own release workflow (`vendor/src/.github/workflows/release.yml`, the "Bundle HIP runtime DLLs" step) explains why: the zip bundles only `amdhip64_7.dll`, `rocm_kpack.dll` and `amd_comgr.dll`, and expects rocBLAS and hipBLAS to come from AMD's ROCm Python wheels on PATH. The same file lists the GPU targets compiled in, and gfx1201 is one of them. The wheels go into a repo venv, so nothing is installed system-wide.
+
+```bash
+# Git Bash, repo root (2.8 GB)
+python -m venv .venv-rocm
+.venv-rocm/Scripts/python.exe -m pip install --upgrade pip
+.venv-rocm/Scripts/python.exe -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries]==10.0.0"
+.venv-rocm/Scripts/rocm-sdk path --bin
+#   FAILED (harmless): "Could not load the rocm[devel] package". The libraries installed fine;
+#   only this path helper needs the large devel package. The DLLs are found directly instead:
+find .venv-rocm/Lib/site-packages -iname 'hipblas.dll' -o -iname 'rocblas.dll'
+#   .venv-rocm/Lib/site-packages/_rocm_sdk_libraries/bin/hipblas.dll (and rocblas.dll)
+```
+
+```powershell
+. .\tools\rocm-env.ps1
+.\vendor\rocm\llama-server.exe --list-devices
+#   ROCm0: AMD Radeon RX 9070 XT (16304 MiB, 16152 MiB free)
+```
+
+**Files.**
+
+- `vendor/` (gitignored): zips, the extracted `vulkan/`, `rocm/` and `src/` folders.
+- `.venv-rocm/` (gitignored): AMD ROCm 10.0.0 runtime libraries (`rocm-sdk-core`, `rocm-sdk-libraries`).
+- `tools/rocm-env.ps1`: dot-source it in PowerShell to put the ROCm library folders first on PATH for that session only.
+
+**Verify.** Both `--list-devices` commands should list the RX 9070 XT. For ROCm, run `tools/rocm-env.ps1` in the same PowerShell window first.
+
+**Concepts.**
+
+- **Backend:** the part of llama.cpp that runs the math on a device (CPU, Vulkan, HIP/ROCm, CUDA). The model file and server stay the same; only the backend DLL changes.
+- **rocBLAS / hipBLAS:** AMD's libraries of fast matrix-multiply kernels (the equivalent of cuBLAS). llama.cpp's HIP backend uses them for large matrix multiplies, especially while processing the prompt.
+
+### 1.2 Convert the model to a BF16 GGUF
+
+**What and why.** llama.cpp reads only GGUF, so the downloaded safetensors are converted once, at full precision (BF16, no quality loss). Every quant in Phase 2 is made from this single file.
+
+**Commands** (Git Bash, repo root):
+
+```bash
+python -m venv .venv
+.venv/Scripts/python.exe -m pip install --upgrade pip
+.venv/Scripts/python.exe -m pip install -r vendor/src/requirements/requirements-convert_hf_to_gguf.txt   # torch 2.11.0+cpu, transformers 4.57.6, numpy 2.2.6
+.venv/Scripts/python.exe -m pip install ./vendor/src/gguf-py
+mkdir -p models/gguf
+.venv/Scripts/python.exe -I vendor/src/convert_hf_to_gguf.py models/Qwen3-4B-Instruct-2507 --outtype bf16 --outfile models/gguf/qwen3-4b-instruct-2507-BF16.gguf
+#   FAILED: "ModuleNotFoundError: No module named 'conversion'". The -I flag removes the
+#   script's own folder from Python's search path, and the script imports a package next to it.
+.venv/Scripts/python.exe vendor/src/convert_hf_to_gguf.py models/Qwen3-4B-Instruct-2507 --outtype bf16 --outfile models/gguf/qwen3-4b-instruct-2507-BF16.gguf
+#   "Model successfully exported", 398 tensors, 8.05 GB, about 37 s
+```
+
+**Files.**
+
+- `.venv/` (gitignored): the Python environment for the conversion and benchmark tools.
+- `models/gguf/qwen3-4b-instruct-2507-BF16.gguf` (gitignored): the BF16 source GGUF.
+
+**Verify.** `.venv/Scripts/python.exe -I tools/gguf_meta.py models/gguf/qwen3-4b-instruct-2507-BF16.gguf` should show `"arch": "qwen3"`, `"file_type": "BF16"`, `"layers": 36`, `"license": "apache-2.0"`.
+
+**Concepts.**
+
+- **BF16 vs F16:** both are 16-bit floats. BF16 keeps FP32's range but has less precision, and it is the format Qwen trained and published in. Converting BF16 to F16 can clip very large values, so the source stays BF16.
