@@ -78,3 +78,10 @@ Requirements: open license, a family readers recognize, an instruct model, small
 - **Options:** a fresh server per level; `-np` equal to the level; one shared server (realistic, but order-dependent).
 - **Choice:** a fresh server per level, with `-np 16` kept fixed so the memory layout is identical across levels.
 - **Why:** The results are reproducible and independent of run order, and they show the server at its best. The after-burst behaviour is a real production risk, so it is tested on purpose in Phase 4 (load ramps against the SLOs), where fixes such as matching `-np` to the expected load can be compared.
+
+## 2026-12-18 D1.4: vLLM attempt deferred (decided by user)
+
+- **Status:** skipped for now at the user's request; may be revisited after Phase 2 or alongside the WSL work in Phase 3.
+- **What it would need** (AMD docs checked 2026-12-18): Ubuntu 24.04 in WSL2, ROCm 7.14 inside it (the `/dev/dxg` "ROCDXG" path is built in from ROCm 7.13; the RX 9070 XT is listed), Docker with WSL access, and the image `rocm/vllm:rocm7.14.1_rdna_ubuntu24.04_py3.14_pytorch_2.11_vllm_0.23.0`. A WSL container also needs `--device=/dev/dxg` and mounts of `libdxcore.so`, `librocdxg.so` and `dids.conf` (librocdxg README).
+- **Known risks:** AMD documents vLLM for Radeon on native Linux only, not under WSL. The librocdxg README lists a WSL2 vLLM failure ("UVA is not available", vLLM PR #41496), and community reports say flash-attention kernels are missing for gfx1201.
+- **Effect on the project:** llama.cpp is the only engine benchmarked for now. The README states this as a limitation.

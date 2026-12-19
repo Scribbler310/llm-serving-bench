@@ -18,6 +18,7 @@ A lab notebook. Every step lists what was done and why, the exact commands (fail
   - [1.4 Run llama-server and confirm the GPU is used](#14-run-llama-server-and-confirm-the-gpu-is-used)
   - [1.5 The load generator, and a surprise at 4 to 8 users](#15-the-load-generator-and-a-surprise-at-4-to-8-users)
   - [1.6 Baseline results](#16-baseline-results)
+  - [1.7 vLLM (deferred)](#17-vllm-deferred)
 - Phase 2: Quantization sweep (not started)
 - Phase 3: Kubernetes (not started)
 - Phase 4: Observability and load (not started)
@@ -511,3 +512,13 @@ Decision D1.2: **ROCm serves from here on**, and Vulkan stays as a comparison po
 **Files.** `results/baseline/<config>/` (`summary.csv`, `requests.csv`, one `run-c<N>.json` per level with the exact server command, `vram_gb.txt`), `results/baseline/summary_all.csv`, `results/baseline/table.md`, `results/batched/*.jsonl`.
 
 **Verify.** Re-run one config. Totals should land within about 5%.
+
+### 1.7 vLLM (deferred)
+
+**What and why.** vLLM is the most common production LLM server, so it was planned as a second engine. On this machine it needs Linux (WSL2 Ubuntu), ROCm inside it and a container. Those are system changes, and you decided to skip it for now. DECISIONS D1.4 lists exactly what the attempt would need (AMD docs checked 2026-12-18) and the known risks, so it can be picked up later without redoing the research.
+
+**Commands.** None run.
+
+---
+
+**Phase 1 stop.** The llama.cpp baseline is complete and vLLM is deferred (D1.4). You chose to move on to Phase 2.

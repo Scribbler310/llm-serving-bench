@@ -2,7 +2,7 @@
 
 Serving and benchmarking an open LLM on a consumer AMD GPU (Radeon RX 9070 XT, 16 GB, RDNA4 / gfx1201): speed and quality across quantization levels and concurrency, a local Kubernetes deployment behind a FastAPI gateway, Prometheus and Grafana monitoring with two SLOs, and CI/CD. No cloud, $0 budget.
 
-**Status:** Phase 1 (serve and baseline) in progress: llama.cpp baseline done, vLLM attempt pending. See [docs/DECISIONS.md](docs/DECISIONS.md).
+**Status:** Phase 1 done (llama.cpp baseline; vLLM deferred). Phase 2 (quantization sweep) in progress. See [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Planned architecture
 
@@ -26,7 +26,7 @@ flowchart LR
 | GPU | AMD Radeon RX 9070 XT, 16 GB, gfx1201, Adrenalin 26.11.2 |
 | CPU / RAM | Intel Core Ultra 7 270K Plus, 32 GB DDR5-6000 |
 | OS | Windows 11 Pro (Phases 1 and 2 native; Linux via WSL2 proposed for vLLM and Kubernetes) |
-| Engine | llama.cpp `llama-server` b13468, ROCm build for serving (Vulkan compared); vLLM on ROCm as a timeboxed second engine |
+| Engine | llama.cpp `llama-server` b13468, ROCm build for serving (Vulkan compared); vLLM deferred (see DECISIONS D1.4) |
 | Model | Qwen3-4B-Instruct-2507 (Apache-2.0), quantized from BF16 to F16, Q8_0, Q6_K, Q5_K_M and Q4_K_M; Qwen3.5 9B Q4_K_M as a realistic-size data point |
 
 ## Results
