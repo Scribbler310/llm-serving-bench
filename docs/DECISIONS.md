@@ -58,3 +58,9 @@ Requirements: open license, a family readers recognize, an instruct model, small
 - git has no `user.name` or `user.email`. Setting them globally would edit `~/.gitconfig`, which is outside this repo (rule 1). The commits will become public when pushed.
 - **Options:** a repo-only identity with your GitHub noreply address (`<id>+<username>@users.noreply.github.com`), recommended for a public repo; a repo-only identity with a real email; or a global setting.
 - **Choice:** a repo-only identity, `Scribbler310 <103482491+Scribbler310@users.noreply.github.com>` (GitHub noreply), set with `git config` without `--global`. Global git settings are unchanged.
+
+## 2026-12-18 D1.1: Serving backend (decided)
+
+- **Options:** llama.cpp Vulkan build, llama.cpp ROCm (HIP) build. Both are b13468, measured on the same files with the same flags (results/backend/summary.md).
+- **Choice:** Vulkan.
+- **Why:** It generates tokens 10% faster at BF16 and 18% faster at Q4_K_M, and token generation is what users feel in chat. It also needs no extra libraries (ROCm needed 3.3 GB of AMD wheels plus a per-GPU kernel package), and on Linux it needs only `/dev/dri` in a container. ROCm's one clear win is 42% faster prompt processing at BF16, so it stays as a comparison point in the quantization sweep. ROCm is also the only route to vLLM.

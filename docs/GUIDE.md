@@ -14,6 +14,7 @@ A lab notebook. Every step lists what was done and why, the exact commands (fail
 - [Phase 1: Serve and baseline](#phase-1-serve-and-baseline)
   - [1.1 Get llama.cpp (Vulkan and ROCm builds)](#11-get-llamacpp-vulkan-and-rocm-builds)
   - [1.2 Convert the model to a BF16 GGUF](#12-convert-the-model-to-a-bf16-gguf)
+  - [1.3 Compare the Vulkan and ROCm backends](#13-compare-the-vulkan-and-rocm-backends)
 - Phase 2: Quantization sweep (not started)
 - Phase 3: Kubernetes (not started)
 - Phase 4: Observability and load (not started)
@@ -313,3 +314,48 @@ mkdir -p models/gguf
 **Concepts.**
 
 - **BF16 vs F16:** both are 16-bit floats. BF16 keeps FP32's range but has less precision, and it is the format Qwen trained and published in. Converting BF16 to F16 can clip very large values, so the source stays BF16.
+
+### 1.3 Compare the Vulkan and ROCm backends
+
+**What and why.** This runs both llama.cpp backends on the same files with the same flags, so the only variable is the backend. The result decides which backend the server uses for the rest of the project. One quick Q4_K_M quant is made now so there are two data points: full precision and heavily compressed.
+
+**Commands** (PowerShell, repo root):
+
+```powershell
+ollama ps     # must be empty: Ollama would otherwise hold VRAM
+.\vendor\vulkan\llama-quantize.exe models\gguf\qwen3-4b-instruct-2507-BF16.gguf models\gguf\qwen3-4b-instruct-2507-Q4_K_M.gguf Q4_K_M   # 14 s, 2.50 GB
+powershell -ExecutionPolicy Bypass -File tools/backend-compare.ps1
+#   FAILED for ROCm BF16: "rocBLAS error: Cannot read ...\rocblas\library\TensileLibrary.dat ... for GPU arch : gfx1201"
+#   rocm[libraries] ships the libraries without GPU-specific kernels. AMD splits those into
+#   per-GPU packages, so install the one for this card:
+.\.venv-rocm\Scripts\python.exe -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm-sdk-device-gfx1201==10.0.0"   # +0.5 GB
+# then re-run both ROCm measurements (Q4_K_M had run without rocBLAS kernels, so it was redone for fairness):
+. .\tools\rocm-env.ps1
+.\vendor\rocm\llama-bench.exe -m models\gguf\qwen3-4b-instruct-2507-BF16.gguf -dev ROCm0 -ngl 99 -fa 1 -p 512 -n 128 -r 5 -o json | Out-File -Encoding utf8 results\backend\rocm-BF16.json
+.\vendor\rocm\llama-bench.exe -m models\gguf\qwen3-4b-instruct-2507-Q4_K_M.gguf -dev ROCm0 -ngl 99 -fa 1 -p 512 -n 128 -r 5 -o json | Out-File -Encoding utf8 results\backend\rocm-Q4_K_M.json
+```
+
+**Files.**
+
+- `tools/backend-compare.ps1`: runs `llama-bench` for each backend and quant with identical flags, saving JSON.
+- `results/backend/*.json`: raw `llama-bench` output, including build commit, flags and GPU name.
+- `results/backend/summary.md`: the table below, plus a bandwidth sanity check.
+
+**Result.**
+
+| Quant | Backend | Prompt pp512 (tok/s) | Generation tg128 (tok/s) |
+|---|---|---|---|
+| BF16 | Vulkan | 7,085 | **73.6** |
+| BF16 | ROCm | **10,086** | 66.7 |
+| Q4_K_M | Vulkan | **8,150** | **197.6** |
+| Q4_K_M | ROCm | 7,561 | 167.8 |
+
+Decision D1.1 (DECISIONS.md): **Vulkan is the serving backend.** ROCm stays as a comparison point.
+
+**Verify.** Re-run `tools/backend-compare.ps1`. The numbers should land within a few percent of the table, unless the driver or the build changed.
+
+**Concepts.**
+
+- **pp vs tg:** `pp512` is prompt processing, reading 512 input tokens in one batch. It is compute-bound and drives *time to first token*. `tg128` is token generation, producing 128 tokens one at a time. Each token reads every weight once, so it is memory-bandwidth-bound and drives *how fast text streams*. Chat feels fast when tg is high. Long prompts (documents, RAG) feel fast when pp is high.
+- **`-ngl 99`:** offload up to 99 layers (all of them) to the GPU. **`-fa 1`:** flash attention, a fused attention kernel that saves memory and time.
+- **Why quantization speeds up generation:** fewer bytes per weight means fewer bytes to read per token. Q4_K_M is 3.2x smaller than BF16 and 2.7x faster at generation here.
