@@ -614,3 +614,59 @@ powershell -ExecutionPolicy Bypass -File tools/perplexity.ps1
 **Concepts.**
 
 - **Perplexity:** exp(average negative log-likelihood per token). A PPL of 10.5 means the model is, on average, about as unsure as choosing among 10.5 equally likely tokens.
+
+### 2.3 GSM8K task score with lm-evaluation-harness
+
+**What and why.** Perplexity tells you how well the model predicts text, not whether it still gets answers right. GSM8K (1,319 grade-school maths word problems, each with one numeric answer) is a cheap task check where a quantization error in the middle of a chain of reasoning shows up as a wrong final number. Each level runs the full test set through `llama-server`'s OpenAI-compatible chat endpoint, so what gets scored is exactly what a user of the server would get.
+
+**Version check (2026-12-18).** lm-evaluation-harness 0.4.13 is the latest on PyPI (uploaded 2026-08-31).
+
+**Commands** (Git Bash; repo root):
+
+```bash
+# Separate venv: lm_eval pulls huggingface-hub 2.x, which breaks transformers 4.57 in .venv (see Troubleshooting)
+py -3.12 -m venv .venv-eval
+.venv-eval/Scripts/python.exe -m pip install "lm_eval[api]==0.4.13"
+
+# Smoke test: 20 questions
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/eval-gsm8k.ps1 -Quants Q4_K_M -Limit 20
+
+# FAILED: passing a list from bash arrives as ONE string ("BF16,Q8_0,..."), so no model file matched and every level "finished" in 1 s
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/eval-gsm8k.ps1 -Quants BF16,Q8_0,Q6_K
+
+# Works: one level per call (about 9 to 16 minutes each, 1.5 h total)
+for q in BF16 Q8_0 Q6_K Q5_K_M Q4_K_M IQ4_XS Q3_K_M; do
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/eval-gsm8k.ps1 -Quants $q 2>&1 | grep -E "done|gsm8k"
+done
+```
+
+Settings: 5-shot, chat template applied, few-shot examples sent as earlier chat turns (`--fewshot_as_multiturn`), greedy decoding (`temperature=0`), up to 512 new tokens, 16 requests at once against a 16-slot server (`-c 65536`, so 4,096 tokens per slot), seed 1234.
+
+**Result** (`results/quality/gsm8k/<QUANT>/`):
+
+| Quant | flexible-extract | +/- | strict-match | +/- |
+|---|---|---|---|---|
+| BF16 | 0.8992 | 0.0083 | 0.8097 | 0.0108 |
+| Q8_0 | 0.9045 | 0.0081 | 0.7983 | 0.0111 |
+| Q6_K | 0.9037 | 0.0081 | 0.8112 | 0.0108 |
+| Q5_K_M | 0.9030 | 0.0082 | 0.8385 | 0.0101 |
+| Q4_K_M | 0.8923 | 0.0085 | 0.8029 | 0.0110 |
+| IQ4_XS | 0.9075 | 0.0080 | 0.8681 | 0.0093 |
+| Q3_K_M | 0.8704 | 0.0093 | 0.8044 | 0.0109 |
+
+**Reading it.**
+
+- **BF16 down to IQ4_XS all score about the same (0.89 to 0.91).** The gaps are about the size of one standard error, so GSM8K cannot rank these levels. Q4_K_M at 0.892 vs BF16 at 0.899 is a 0.7-point difference on 1,319 questions, about 9 questions.
+- **Q3_K_M is the only clear drop:** 0.870, about 3 points (2 to 3 standard errors) below the others. This matches perplexity, where Q3_K_M was the only big jump (+17%).
+- **flexible-extract is the headline.** It takes the last number in the answer. strict-match needs the exact `#### <answer>` format from the few-shot examples, so it mostly measures format-following, and that moves around (0.80 to 0.87) in a way that does not follow bit width.
+- **Why perplexity sees differences GSM8K misses.** Perplexity averages over about 300k tokens and every level sees the same text, so a 1.7% shift is detectable. GSM8K is 1,319 pass/fail outcomes, which gives a noise floor of about +/-0.8 points.
+
+**Files.** `tools/eval-gsm8k.ps1` starts a ROCm `llama-server` per level, runs `lm_eval --model local-chat-completions`, and stops the server. It uses `$ErrorActionPreference='Continue'` and `$env:PYTHONUTF8='1'` (see Troubleshooting). Per-level results JSON is under `results/quality/gsm8k/` (committed, 56 KB); full logs are in `results/raw/lm_eval-<QUANT>.log` (gitignored).
+
+**Verify.** `grep "|gsm8k|" results/raw/lm_eval-Q4_K_M.log` shows the two score rows. A level whose run finishes in seconds instead of minutes failed to load its model; check the log.
+
+**Concepts.**
+
+- **Few-shot, multi-turn:** 5 solved examples come before each question, sent as earlier user/assistant turns so that an instruct model sees them the way it was trained to.
+- **Standard error of a proportion:** sqrt(p(1-p)/n). With p = 0.9 and n = 1,319 that is 0.0083, so differences under about 2 standard errors (1.6 points) are not meaningful.
+- **Paired comparison:** every level answers the same questions, so a stricter test (McNemar's, which counts only the questions where two levels disagree) could detect smaller gaps. Not done here, since the plain errors already show the one difference that matters.
