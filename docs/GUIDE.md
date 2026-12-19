@@ -770,3 +770,72 @@ Full table: [results/quant/table.md](../results/quant/table.md).
 **Concepts.**
 
 - **Pareto front:** the set of levels where no other level is both faster and better. On perplexity vs single-user speed, the front here is Q6_K, Q5_K_M, IQ4_XS and Q3_K_M (BF16 and Q8_0 are beaten by Q6_K, Q4_K_M by IQ4_XS). On GSM8K, every level from BF16 to IQ4_XS ties within noise, so speed decides. The front only says which levels are worth considering; which one to pick depends on the metric that matters, here 16-user throughput.
+
+### 2.6 A realistic-size data point: Qwen3.5 9B
+
+**What and why.** A 4B model is small for a 16 GB card. `qwen3.5:9b` (Q4_K_M, already on disk from Ollama, DECISIONS D0.5) shows what a typical model size costs on the same harness. Its GGUF is read in place from the Ollama blob store, read-only; nothing is copied or changed.
+
+**Commands** (Git Bash; repo root):
+
+```bash
+B=C:/Users/badit/.ollama/models/blobs/sha256-02d45dc1cf451ba2475ac33b301c2dd8f985abe4c182ce04a1f2f5bf0260278d
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command ". ./tools/rocm-env.ps1; & vendor/rocm/llama-bench.exe -m '$B' -ngl 99 -fa 1 -p 512 -n 128 -r 5 -o json | Out-File -Encoding utf8 results/second-model/llama-bench-rocm-qwen3.5-9b-q4_k_m.json"
+
+# FAILED first time: every request "no content received" (see Troubleshooting T16)
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/run-baseline.ps1 -Backend rocm -ModelPath "$B" -Label rocm-qwen3.5-9b-q4_k_m -OutDir results/second-model
+# after fixing bench/loadgen.py, the same command again: 0 errors
+```
+
+`run-baseline.ps1` gained a `-ModelPath` parameter for this (any GGUF; it overrides `-Quant`). Only the text model is loaded; the vision projector (a separate blob) is not used.
+
+**Result** (`results/second-model/`):
+
+| | Qwen3-4B Q4_K_M | Qwen3.5 9B Q4_K_M | 9B / 4B |
+|---|---|---|---|
+| Parameters | 4.02 B | 8.95 B | 2.23x |
+| File | 2.50 GB | 5.62 GB | 2.25x |
+| pp512 (tok/s) | 7,554 | 3,901 | 0.52x |
+| tg128 (tok/s) | 167.8 | 98.7 | 0.59x |
+| Total tok/s: 1 / 4 / 8 / 16 users | 156 / 439 / 729 / 1,061 | 93 / 260 / 402 / 601 | 0.57x at 16 |
+| TTFT p95 at 16 users | 393 ms | 753 ms | 1.9x |
+| p95 latency at 16 users (128 tokens) | 2.03 s | 3.54 s | 1.7x |
+| VRAM while serving (16 x 2,048 tokens) | 9.2 GB | 8.9 GB | 0.96x |
+
+**Reading it.**
+
+- **Generation is more memory-bound for the bigger model:** 5.62 GB x 98.7 tok/s = 555 GB/s, 86% of the card's 644 GB/s, vs 65% for the 4B. Larger matrices keep the GPU busier per byte read.
+- **It is 2.2x larger but only 1.7x slower** in every load test, so per parameter it is the more efficient model to serve.
+- **It uses less memory while serving than the 4B,** despite more than twice the weights. Only every 4th layer (8 of 32, `qwen35.full_attention_interval = 4`) is full attention with a KV cache; the rest are linear-attention (recurrent) layers with a small fixed-size state per request. KV cache: 2 x 8 layers x 4 KV heads x 256 head size x 2 bytes = 32 KB per token, about 1 GiB for 32,768 tokens, vs 4.5 GiB for the 4B (step 1.4). It would also leave room for far longer contexts.
+- **One user still gets 93 tok/s,** far faster than reading speed, so a 9B is a practical size for this card.
+
+**Files.** `results/second-model/` (llama-bench JSON, and `rocm-qwen3.5-9b-q4_k_m/` with the same files as the baseline); `tools/run-baseline.ps1` (`-ModelPath`); `bench/loadgen.py` (counts `reasoning_content`).
+
+**Verify.** `results/second-model/rocm-qwen3.5-9b-q4_k_m/summary.csv` shows 4 rows with `errors` = 0.
+
+**Concepts.**
+
+- **Hybrid attention:** most layers use a linear-attention (state-space style) block whose memory does not grow with context length, and a few full-attention layers keep exact recall. This keeps the KV cache small, which is the main memory cost of serving many users.
+- **Thinking models in a benchmark:** Qwen3.5 starts each answer with a reasoning section, and llama-server streams it as `reasoning_content`. With `ignore_eos` and a fixed `max_tokens`, the GPU work is the same either way, so counting those tokens keeps the comparison fair.
+
+## Troubleshooting
+
+Every problem hit so far, the symptom you would see, and the fix. Newest phase last.
+
+| # | Symptom | Cause | Fix | Step |
+|---|---|---|---|---|
+| T1 | `git status` showed 2.8 GB staged after a commit; `.git` ballooned | `.gitignore` had `.venv/` but not `.venv-rocm/` | `git reset --soft HEAD~1`, add `.venv-*/` to `.gitignore`, `git reflog expire --expire=now --all && git gc --prune=now`, recommit. `.git` back to 143 KB. Lesson: run `git status --short \| head` and `du -sh .git` before every commit that adds a new folder | 1.1 |
+| T2 | ROCm `llama-cli --list-devices` lists nothing; loading `ggml-hip.dll` fails with Windows error 126 | The release zip bundles the HIP runtime but not hipBLAS/rocBLAS | `pip install "rocm[libraries]==10.0.0"` into `.venv-rocm` from AMD's wheel index, then dot-source `tools/rocm-env.ps1` to put its DLL folders on PATH | 1.1 |
+| T3 | `rocm-sdk path --bin` errors | That subcommand needs the `rocm[devel]` extra | Found the DLL folders by hand (`_rocm_sdk_libraries\bin`, `_rocm_sdk_core\bin`); hard-coded in `tools/rocm-env.ps1` | 1.1 |
+| T4 | rocBLAS: `Cannot read ...TensileLibrary.dat ... for GPU arch : gfx1201` | Kernel library for the RX 9070 XT ships in a separate wheel | `pip install rocm-sdk-device-gfx1201==10.0.0` | 1.1 |
+| T5 | `convert_hf_to_gguf.py`: `ModuleNotFoundError: No module named 'conversion'` | `python -I` (isolated mode) drops the script's own folder from `sys.path`, and the script imports a sibling package | Run it without `-I` (it is llama.cpp's own script from the release tag, not downloaded data) | 1.2 |
+| T6 | llama-server log has no `offloaded N/N layers` line | Default log verbosity hides it | Start with `-lv 4` once to confirm offload | 1.4 |
+| T7 | `llama-batched-bench -o jsonl`: unknown argument | Flag name differs from llama-bench | `--output-format jsonl` | 1.5 |
+| T8 | First Vulkan runs much slower than later ones | Vulkan compiles shaders at first use of each batch shape | Warm up at the peak concurrency before measuring (`loadgen.py --warmup 2`) | 1.5 |
+| T9 | 4 users get 200 tok/s after a 16-user run but 425 on a fresh server | llama-server keeps requests spread over the slots used before; `--kv-unified` made it worse (queueing) | Fresh server per concurrency level (`tools/run-baseline.ps1`, DECISIONS D1.3) | 1.5 |
+| T10 | Installing lm_eval broke `transformers` in `.venv` | lm_eval upgraded `huggingface-hub` to 2.x | Separate `.venv-eval`; in `.venv`, reinstall `huggingface-hub<1.0` and remove `datasets`/`evaluate`; `pip check` clean | 2.3 |
+| T11 | `eval-gsm8k.ps1` aborts at the first lm_eval warning | Windows PowerShell 5.1 turns native stderr into errors, and `$ErrorActionPreference='Stop'` makes them fatal | `$ErrorActionPreference='Continue'` in scripts that run Python tools | 2.3 |
+| T12 | lm_eval crashes with `UnicodeEncodeError: 'charmap' codec` | Console code page is cp1252 and the results table prints a `↑` | `$env:PYTHONUTF8='1'` | 2.3 |
+| T13 | `powershell -File script.ps1 -Quants A,B,C` from Git Bash: every level "done" in 1 s | With `-File`, a comma list arrives as one string `"A,B,C"`, not an array | Loop in bash and pass one value per call, or call the script with no list (use its default) | 2.3 |
+| T14 | `sed: unknown option to s` while editing docs | The replacement text contained the character used as the `s` command delimiter | Use a delimiter that is not in the text, or an editor | 2.3 |
+| T15 | Python `json.load` fails with `Expecting value: line 1 column 1` on llama-bench output | PowerShell 5.1 `Out-File -Encoding utf8` writes a byte-order mark | Read with `encoding="utf-8-sig"` | 2.4 |
+| T16 | Load test against Qwen3.5: every request fails with `no content received`, yet the server log shows 128 tokens generated | Thinking models stream their output as `delta.reasoning_content`, and the load generator only counted `delta.content` | Count both (`bench/loadgen.py`). Earlier results are unaffected: Qwen3-4B-Instruct-2507 does not think | 2.6 |

@@ -108,7 +108,9 @@ async def one_request(client: httpx.AsyncClient, url: str, model: str, prompt: d
                     break
                 msg = json.loads(data)
                 for ch in msg.get("choices") or []:
-                    if (ch.get("delta") or {}).get("content"):
+                    d = ch.get("delta") or {}
+                    # thinking models (e.g. Qwen3.5) stream reasoning tokens separately; they count as output
+                    if d.get("content") or d.get("reasoning_content"):
                         chunks += 1
                         if first is None:
                             first = time.perf_counter()

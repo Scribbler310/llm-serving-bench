@@ -1,0 +1,23 @@
+{
+  "label": "rocm-qwen3.5-9b-q4_k_m",
+  "time_utc": "2026-12-19T05:45:31+00:00",
+  "git_sha": "3410b5f",
+  "url": "http://127.0.0.1:8080",
+  "prompt_set": "v1.jsonl",
+  "max_tokens": 128,
+  "ignore_eos": true,
+  "temperature": 0,
+  "warmup": 2,
+  "requests_per_user": 4,
+  "server_flags": "vendor/rocm/llama-server.exe -m C:/Users/badit/.ollama/models/blobs/sha256-02d45dc1cf451ba2475ac33b301c2dd8f985abe4c182ce04a1f2f5bf0260278d -dev ROCm0 -ngl 99 -fa on -c 32768 -np 16 --metrics --host 127.0.0.1 --port 8080",
+  "server_props": {
+    "total_slots": 16,
+    "model_path": "C:/Users/badit/.ollama/models/blobs/sha256-02d45dc1cf451ba2475ac33b301c2dd8f985abe4c182ce04a1f2f5bf0260278d",
+    "build_info": "b13468-87a9305f0",
+    "n_ctx": 2048
+  },
+  "client": {
+    "python": "3.11.9",
+    "httpx": "0.29.0"
+  }
+}

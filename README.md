@@ -2,7 +2,7 @@
 
 Serving and benchmarking an open LLM on a consumer AMD GPU (Radeon RX 9070 XT, 16 GB, RDNA4 / gfx1201): speed and quality across quantization levels and concurrency, a local Kubernetes deployment behind a FastAPI gateway, Prometheus and Grafana monitoring with two SLOs, and CI/CD. No cloud, $0 budget.
 
-**Status:** Phase 1 done (llama.cpp baseline; vLLM deferred). Phase 2 (quantization sweep) in progress. See [docs/DECISIONS.md](docs/DECISIONS.md).
+**Status:** Phases 1 and 2 done (llama.cpp baseline and quantization sweep; vLLM deferred). Default serving quant: **Q4_K_M**. Phase 3 (Kubernetes) next. See [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Planned architecture
 
@@ -27,7 +27,7 @@ flowchart LR
 | CPU / RAM | Intel Core Ultra 7 270K Plus, 32 GB DDR5-6000 |
 | OS | Windows 11 Pro (Phases 1 and 2 native; Linux via WSL2 proposed for vLLM and Kubernetes) |
 | Engine | llama.cpp `llama-server` b13468, ROCm build for serving (Vulkan compared); vLLM deferred (see DECISIONS D1.4) |
-| Model | Qwen3-4B-Instruct-2507 (Apache-2.0), quantized from BF16 to F16, Q8_0, Q6_K, Q5_K_M and Q4_K_M; Qwen3.5 9B Q4_K_M as a realistic-size data point |
+| Model | Qwen3-4B-Instruct-2507 (Apache-2.0), quantized from BF16 to F16, Q8_0, Q6_K, Q5_K_M, Q4_K_M, IQ4_XS and Q3_K_M; Qwen3.5 9B Q4_K_M as a realistic-size data point |
 
 ## Results
 
@@ -47,7 +47,40 @@ Findings so far:
 - Single-request benchmarks favour Vulkan, but under concurrency ROCm wins: Vulkan's generation speed stalls between batch 3 and 8.
 - A long-running llama-server that has served 16 users runs later, lighter loads up to 2.2x slower, because requests get spread across slots (details in [GUIDE step 1.5](docs/GUIDE.md#15-the-load-generator-and-a-surprise-at-4-to-8-users)).
 
-Full tables: [results/baseline/table.md](results/baseline/table.md). Quality vs speed by quant, latency under load and SLO findings will follow.
+Full tables: [results/baseline/table.md](results/baseline/table.md).
+
+### Quantization sweep: quality vs speed (ROCm)
+
+| Quant | File GB | 1-user tok/s | 16-user tok/s | p95 latency, 16 users | VRAM serving | WikiText-2 PPL | GSM8K 5-shot |
+|---|---|---|---|---|---|---|---|
+| BF16 | 8.05 | 65.7 | 668 | 3.26 s | 14.7 GB | 10.546 | 89.9% |
+| Q8_0 | 4.28 | 113.3 | 895 | 2.41 s | 10.9 GB | 10.551 (+0.1%) | 90.4% |
+| Q6_K | 3.31 | 142.8 | 975 | 2.20 s | 10.0 GB | 10.502 (-0.4%) | 90.4% |
+| Q5_K_M | 2.89 | 155.1 | 1,000 | 2.13 s | 9.6 GB | 10.653 (+1.0%) | 90.3% |
+| **Q4_K_M** | 2.50 | 167.8 | **1,061** | **2.03 s** | 9.2 GB | 10.726 (+1.7%) | 89.2% |
+| IQ4_XS | 2.29 | 177.9 | 1,039 | 2.08 s | 8.9 GB | 10.705 (+1.5%) | 90.8% |
+| Q3_K_M | 2.08 | 192.9 | 949 | 2.26 s | 8.7 GB | 12.335 (+17.0%) | 87.0% |
+
+1-user speed is llama-bench tg128; GSM8K standard error is about 0.8 to 0.9 points. F16 is identical to BF16 in quality and speed ([full table](results/quant/table.md)).
+
+![Quality vs speed](results/quant/quality_vs_speed.png)
+
+![Memory and throughput](results/quant/vram_and_throughput.png)
+
+Findings:
+
+- 16 to 8 bits is free, and 8 to about 4.5 bits costs 1 to 2% perplexity with no measurable GSM8K change. Q3_K_M is where quality breaks.
+- At 1 user, speed tracks file size (memory-bound). At 16 users, Q4_K_M beats the smaller IQ4_XS and Q3_K_M because the GPU becomes compute-bound and simpler unpacking wins.
+- Default for serving: **Q4_K_M** (highest 16-user throughput and lowest p95 latency, no task-level quality loss). Reasoning: [DECISIONS D2.3](docs/DECISIONS.md).
+
+### Second model: Qwen3.5 9B Q4_K_M
+
+| Model | File GB | 1 user | 4 users | 8 users | 16 users | TTFT p95, 16 users | VRAM serving |
+|---|---|---|---|---|---|---|---|
+| Qwen3-4B Q4_K_M | 2.50 | 156 | 439 | 729 | 1,061 | 393 ms | 9.2 GB |
+| Qwen3.5 9B Q4_K_M | 5.62 | 93 | 260 | 402 | 601 | 753 ms | 8.9 GB |
+
+Total tok/s, same harness. The 9B is 2.2x larger but only about 1.7x slower, and needs less memory while serving: its hybrid attention keeps a full KV cache in only some layers ([GUIDE step 2.6](docs/GUIDE.md#26-a-realistic-size-data-point-qwen35-9b)).
 
 ## Reproduce
 
