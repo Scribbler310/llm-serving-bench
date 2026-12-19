@@ -2,7 +2,7 @@
 
 Serving and benchmarking an open LLM on a consumer AMD GPU (Radeon RX 9070 XT, 16 GB, RDNA4 / gfx1201): speed and quality across quantization levels and concurrency, a local Kubernetes deployment behind a FastAPI gateway, Prometheus and Grafana monitoring with two SLOs, and CI/CD. No cloud, $0 budget.
 
-**Status:** Phases 1 and 2 done (llama.cpp baseline and quantization sweep; vLLM deferred). Default serving quant: **Q4_K_M**. Phase 3 (Kubernetes) next. See [docs/DECISIONS.md](docs/DECISIONS.md).
+**Status:** Phases 1 and 2 done (llama.cpp baseline and quantization sweep; vLLM deferred). Default serving quant: **Q4_K_M**. **Paused 2026-12-19** after Phase 2; Phase 3 (Kubernetes) is next when work resumes. See [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Planned architecture
 

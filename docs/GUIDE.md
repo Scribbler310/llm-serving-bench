@@ -817,6 +817,12 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/run-baseline.ps1 -
 - **Hybrid attention:** most layers use a linear-attention (state-space style) block whose memory does not grow with context length, and a few full-attention layers keep exact recall. This keeps the KV cache small, which is the main memory cost of serving many users.
 - **Thinking models in a benchmark:** Qwen3.5 starts each answer with a reasoning section, and llama-server streams it as `reasoning_content`. With `ignore_eos` and a fixed `max_tokens`, the GPU work is the same either way, so counting those tokens keeps the comparison fair.
 
+## Paused (2026-12-19)
+
+Work stopped at the end of Phase 2 at the user's request, to start another project. Nothing is half done: every step above is complete and committed, and no server is left running.
+
+To resume: start a session in this folder, read this guide and docs/DECISIONS.md, and begin Phase 3 (Kubernetes). Phase 3 needs WSL2 and a cluster installed, so it starts by showing the install commands for approval.
+
 ## Troubleshooting
 
 Every problem hit so far, the symptom you would see, and the fix. Newest phase last.
