@@ -19,7 +19,10 @@ A lab notebook. Every step lists what was done and why, the exact commands (fail
   - [1.5 The load generator, and a surprise at 4 to 8 users](#15-the-load-generator-and-a-surprise-at-4-to-8-users)
   - [1.6 Baseline results](#16-baseline-results)
   - [1.7 vLLM (deferred)](#17-vllm-deferred)
-- Phase 2: Quantization sweep (not started)
+- [Phase 2: Quantization sweep](#phase-2-quantization-sweep)
+  - [2.1 Make every quant from the BF16 source](#21-make-every-quant-from-the-bf16-source)
+  - [2.2 Perplexity on WikiText-2](#22-perplexity-on-wikitext-2)
+  - [2.3 GSM8K task score with lm-evaluation-harness](#23-gsm8k-task-score-with-lm-evaluation-harness)
 - Phase 3: Kubernetes (not started)
 - Phase 4: Observability and load (not started)
 - Phase 5: CI/CD and write-up (not started)
@@ -522,3 +525,92 @@ Decision D1.2: **ROCm serves from here on**, and Vulkan stays as a comparison po
 ---
 
 **Phase 1 stop.** The llama.cpp baseline is complete and vLLM is deferred (D1.4). You chose to move on to Phase 2.
+
+
+---
+
+## Phase 2: Quantization sweep
+
+Goal: make several quantization levels from one BF16 source, then measure size, memory, speed and quality at each, and recommend a default.
+
+### 2.1 Make every quant from the BF16 source
+
+**What and why.** Every level is made directly from the same BF16 GGUF. No level is made from another quant, so differences come only from the quant type. Q4_K_M already existed from step 1.3, made the same way.
+
+**Commands** (PowerShell, repo root):
+
+```powershell
+"free on C: {0:N0} GB" -f ((Get-PSDrive C).Free/1GB)     # 617 GB
+$src='models\gguf\qwen3-4b-instruct-2507-BF16.gguf'
+foreach ($q in 'F16','Q8_0','Q6_K','Q5_K_M','IQ4_XS','Q3_K_M') {
+  .\vendor\rocm\llama-quantize.exe $src "models\gguf\qwen3-4b-instruct-2507-$q.gguf" $q }
+```
+
+| Quant | File GB | Bits per weight (llama-quantize) | Time |
+|---|---|---|---|
+| BF16 / F16 | 8.05 | 16.00 | 9 s (F16) |
+| Q8_0 | 4.28 | 8.50 | 7 s |
+| Q6_K | 3.31 | 6.56 | 10 s |
+| Q5_K_M | 2.89 | 5.73 | 12 s |
+| Q4_K_M | 2.50 | (about 4.9) | 14 s |
+| IQ4_XS | 2.29 | 4.54 | 16 s |
+| Q3_K_M | 2.08 | 4.12 | 9 s |
+
+Q3_K_M averages 4.1 bits rather than about 3.4, because llama.cpp keeps the token embedding (tied to the output layer in this model) and some sensitive tensors at higher precision. IQ4_XS was made **without** an importance matrix (imatrix), which IQ4_XS allows. An imatrix version would likely score a little better, which is a possible follow-up.
+
+**Files.** `models/gguf/qwen3-4b-instruct-2507-<QUANT>.gguf` (gitignored).
+
+**Verify.** `.venv/Scripts/python.exe -I tools/gguf_meta.py models/gguf/qwen3-4b-instruct-2507-Q6_K.gguf` should show `"file_type": "Q6_K"`.
+
+**Concepts.**
+
+- **K-quants:** weights are grouped into blocks of 256, each with its own scales, and "_S/_M/_L" decides how many tensors get bumped to a higher type (M = medium).
+- **IQ quants:** use non-uniform lookup tables, so they pack more quality per bit. An imatrix (activation statistics from sample text) tells the quantizer which weights matter most.
+
+### 2.2 Perplexity on WikiText-2
+
+**What and why.** Perplexity measures how surprised the model is by real text: lower is better, and it is the standard first check for quantization damage. Every level is scored on the same file (the WikiText-2 raw test set, 1.29 MB) with the same context (512 tokens).
+
+**Commands** (Git Bash, then PowerShell; repo root):
+
+```bash
+grep -h "http" vendor/src/scripts/get-wikitext-2.sh        # llama.cpp's own download location
+printf "\n# Downloaded evaluation data\ndata/\n" >> .gitignore
+mkdir -p data && cd data
+curl -sL -o wikitext-2-raw-v1.zip https://huggingface.co/datasets/ggml-org/ci/resolve/main/wikitext-2-raw-v1.zip
+unzip -q -o wikitext-2-raw-v1.zip
+sha256sum wikitext-2-raw/wiki.test.raw      # 173c87a53759e0201f33e0ccf978e510c2042d7f2cb78229d9a50d79b9e7dd08
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools/perplexity.ps1
+```
+
+**Result** (`results/quality/perplexity.csv`, about 45 to 80 s per level):
+
+| Quant | PPL | +/- | vs BF16 |
+|---|---|---|---|
+| BF16 | 10.5458 | 0.0843 | +0.00% |
+| F16 | 10.5458 | 0.0843 | +0.00% |
+| Q8_0 | 10.5511 | 0.0844 | +0.05% |
+| Q6_K | 10.5022 | 0.0834 | -0.41% |
+| Q5_K_M | 10.6528 | 0.0854 | +1.01% |
+| Q4_K_M | 10.7259 | 0.0854 | +1.71% |
+| IQ4_XS | 10.7046 | 0.0848 | +1.51% |
+| Q3_K_M | 12.3345 | 0.1030 | +16.96% |
+
+**Reading it.**
+
+- **F16 equals BF16 exactly.** The conversion lost nothing, and F16 is dropped from the quality plots.
+- **Q8_0 and Q6_K match BF16.** Q6_K even scores slightly *lower*, which is noise: an instruct model is not tuned for raw Wikipedia text, and tiny rounding changes can land either way.
+- **Q5_K_M to IQ4_XS** cost 1 to 2%, a small but measurable effect.
+- **Q3_K_M** costs 17%, a clear step down.
+- **About the +/- figures:** they look as if they overlap, but all levels are scored on the same tokens, so their errors are strongly correlated. A consistent 1.7% shift (Q4_K_M) is real even though it is smaller than one +/-.
+
+**Files.** `tools/perplexity.ps1` runs `llama-perplexity` (ROCm, `-c 512`, full GPU offload) for each quant and writes `results/quality/perplexity.csv`. Full logs go to `results/raw/ppl-<QUANT>.log` (gitignored).
+
+**Verify.** Re-running any level should give exactly the same PPL, since the computation is deterministic.
+
+**Concepts.**
+
+- **Perplexity:** exp(average negative log-likelihood per token). A PPL of 10.5 means the model is, on average, about as unsure as choosing among 10.5 equally likely tokens.
