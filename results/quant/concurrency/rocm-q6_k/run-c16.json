@@ -1,0 +1,23 @@
+{
+  "label": "rocm-q6_k",
+  "time_utc": "2026-12-19T05:35:09+00:00",
+  "git_sha": "b9e6a4c",
+  "url": "http://127.0.0.1:8080",
+  "prompt_set": "v1.jsonl",
+  "max_tokens": 128,
+  "ignore_eos": true,
+  "temperature": 0,
+  "warmup": 2,
+  "requests_per_user": 4,
+  "server_flags": "vendor/rocm/llama-server.exe -m models/gguf/qwen3-4b-instruct-2507-Q6_K.gguf -dev ROCm0 -ngl 99 -fa on -c 32768 -np 16 --metrics --host 127.0.0.1 --port 8080",
+  "server_props": {
+    "total_slots": 16,
+    "model_path": "models/gguf/qwen3-4b-instruct-2507-Q6_K.gguf",
+    "build_info": "b13468-87a9305f0",
+    "n_ctx": 2048
+  },
+  "client": {
+    "python": "3.11.9",
+    "httpx": "0.29.0"
+  }
+}

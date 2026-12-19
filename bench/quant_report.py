@@ -24,6 +24,9 @@ RES = ROOT / "results"
 MODELS = ROOT / "models" / "gguf"
 QUANTS = ["BF16", "F16", "Q8_0", "Q6_K", "Q5_K_M", "Q4_K_M", "IQ4_XS", "Q3_K_M"]
 N_PARAMS = 4.022e9  # Qwen3-4B parameter count (llama-bench "model_n_params")
+# Label offsets (points) and alignment for points that sit close together on the plots
+PPL_OFF = {"Q5_K_M": (4, -14, "left"), "Q4_K_M": (0, 9, "center"), "IQ4_XS": (6, -12, "left"), "Q6_K": (8, -6, "left")}
+GSM_OFF = {"Q6_K": (-6, -14, "right"), "Q5_K_M": (0, 10, "center")}
 
 
 def llama_bench(q: str) -> dict:
@@ -138,7 +141,7 @@ def main() -> None:
     ax.plot([r["tg128"] for r in plot], [r["ppl"] for r in plot], "o", color=blue, markersize=8,
             markeredgecolor="white", markeredgewidth=2)
     for r in plot:
-        ax.annotate(r["quant"], (r["tg128"], r["ppl"]), textcoords="offset points", xytext=(6, 6), fontsize=8, color=ink2)
+        ax.annotate(r["quant"], (r["tg128"], r["ppl"]), textcoords="offset points", xytext=PPL_OFF.get(r["quant"], (6, 6, "left"))[:2], ha=PPL_OFF.get(r["quant"], (6, 6, "left"))[2], fontsize=8, color=ink2)
     ax.set_xlabel("Single-user generation speed, tg128 (tok/s)")
     ax.set_ylabel("WikiText-2 perplexity (lower is better)")
     ax.set_title("Perplexity vs speed", loc="left")
@@ -150,7 +153,7 @@ def main() -> None:
                     fmt="-o", color=blue, linewidth=2, markersize=8, markeredgecolor="white", markeredgewidth=2,
                     ecolor=ink2, elinewidth=1, capsize=3)
         for r in gs:
-            ax.annotate(r["quant"], (r["tg128"], 100 * r["gsm8k"]), textcoords="offset points", xytext=(6, -12), fontsize=8, color=ink2)
+            ax.annotate(r["quant"], (r["tg128"], 100 * r["gsm8k"]), textcoords="offset points", xytext=GSM_OFF.get(r["quant"], (6, -12, "left"))[:2], ha=GSM_OFF.get(r["quant"], (6, -12, "left"))[2], fontsize=8, color=ink2)
     ax.set_xlabel("Single-user generation speed, tg128 (tok/s)")
     ax.set_ylabel("GSM8K accuracy, % (higher is better; bars = 1 std. error)")
     ax.set_title("Task score vs speed", loc="left")
