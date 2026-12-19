@@ -625,7 +625,7 @@ powershell -ExecutionPolicy Bypass -File tools/perplexity.ps1
 
 ```bash
 # Separate venv: lm_eval pulls huggingface-hub 2.x, which breaks transformers 4.57 in .venv (see Troubleshooting)
-py -3.12 -m venv .venv-eval
+python -m venv .venv-eval          # Python 3.11.9
 .venv-eval/Scripts/python.exe -m pip install "lm_eval[api]==0.4.13"
 
 # Smoke test: 20 questions
