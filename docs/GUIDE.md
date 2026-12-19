@@ -23,10 +23,13 @@ A lab notebook. Every step lists what was done and why, the exact commands (fail
   - [2.1 Make every quant from the BF16 source](#21-make-every-quant-from-the-bf16-source)
   - [2.2 Perplexity on WikiText-2](#22-perplexity-on-wikitext-2)
   - [2.3 GSM8K task score with lm-evaluation-harness](#23-gsm8k-task-score-with-lm-evaluation-harness)
+  - [2.4 Speed of every quant: llama-bench and 1 to 16 users](#24-speed-of-every-quant-llama-bench-and-1-to-16-users)
+  - [2.5 The trade-off, and the default quant](#25-the-trade-off-and-the-default-quant)
+  - [2.6 A realistic-size data point: Qwen3.5 9B](#26-a-realistic-size-data-point-qwen35-9b)
 - Phase 3: Kubernetes (not started)
 - Phase 4: Observability and load (not started)
 - Phase 5: CI/CD and write-up (not started)
-- Troubleshooting (filled in as problems come up)
+- [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 
@@ -670,3 +673,100 @@ Settings: 5-shot, chat template applied, few-shot examples sent as earlier chat 
 - **Few-shot, multi-turn:** 5 solved examples come before each question, sent as earlier user/assistant turns so that an instruct model sees them the way it was trained to.
 - **Standard error of a proportion:** sqrt(p(1-p)/n). With p = 0.9 and n = 1,319 that is 0.0083, so differences under about 2 standard errors (1.6 points) are not meaningful.
 - **Paired comparison:** every level answers the same questions, so a stricter test (McNemar's, which counts only the questions where two levels disagree) could detect smaller gaps. Not done here, since the plain errors already show the one difference that matters.
+
+### 2.4 Speed of every quant: llama-bench and 1 to 16 users
+
+**What and why.** Quality is half the trade-off. This step measures what each level buys in speed: single-request prompt processing and generation (`llama-bench`), then the same closed-loop load test as step 1.6 (1, 4, 8 and 16 users, a fresh ROCm server per level, 16 slots x 2,048 tokens), so every number is comparable to the Phase 1 baseline.
+
+**Commands** (Git Bash; repo root; Ollama must have no model loaded):
+
+```bash
+ollama ps                                        # header line only = nothing loaded
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/quant-speed.ps1     # all 8 levels, about 15 minutes
+.venv/Scripts/python.exe -I bench/quant_report.py                                 # table + 2 plots
+```
+
+No list is passed to `quant-speed.ps1` on purpose (see Troubleshooting T13); its default is all 8 levels.
+
+**Result: single request** (`results/quant/llama-bench/rocm-<QUANT>.json`, 5 repetitions each):
+
+| Quant | File GB | Bits/weight | pp512 tok/s | tg128 tok/s | tg128 vs BF16 |
+|---|---|---|---|---|---|
+| BF16 | 8.05 | 16.01 | 9,969 | 65.7 | 1.00x |
+| F16 | 8.05 | 16.01 | 10,859 | 65.2 | 0.99x |
+| Q8_0 | 4.28 | 8.51 | 9,031 | 113.3 | 1.72x |
+| Q6_K | 3.31 | 6.58 | 4,902 | 142.8 | 2.17x |
+| Q5_K_M | 2.89 | 5.75 | 7,303 | 155.1 | 2.36x |
+| Q4_K_M | 2.50 | 4.97 | 7,554 | 167.8 | 2.55x |
+| IQ4_XS | 2.29 | 4.55 | 9,115 | 177.9 | 2.71x |
+| Q3_K_M | 2.08 | 4.13 | 7,616 | 192.9 | 2.94x |
+
+**Result: under load** (`results/quant/concurrency/rocm-<quant>/`; total output tok/s, and p95 request latency for 128 output tokens):
+
+| Quant | 1 user | 4 users | 8 users | 16 users | p95 latency, 1 user (s) | p95 latency, 16 users (s) | VRAM serving (GB) |
+|---|---|---|---|---|---|---|---|
+| BF16 | 64 | 227 | 407 | 668 | 2.01 | 3.26 | 14.7 |
+| F16 | 63 | 193 | 408 | 675 | 2.03 | 3.14 | 14.7 |
+| Q8_0 | 109 | 359 | 570 | 895 | 1.18 | 2.41 | 10.9 |
+| Q6_K | 134 | 418 | 652 | 975 | 0.96 | 2.20 | 10.0 |
+| Q5_K_M | 145 | 412 | 678 | 1,000 | 0.89 | 2.13 | 9.6 |
+| Q4_K_M | 156 | 439 | 729 | **1,061** | 0.83 | **2.03** | 9.2 |
+| IQ4_XS | 165 | 497 | 713 | 1,039 | 0.78 | 2.08 | 8.9 |
+| Q3_K_M | 178 | 482 | 669 | 949 | 0.72 | 2.26 | 8.7 |
+
+All 1,024 requests (128 per level) completed with 0 errors. Reproducibility check against Phase 1, which ran the same harness hours earlier: BF16 at 16 users 668 vs 676 tok/s, Q4_K_M 1,061 vs 1,048 (within 1.3%).
+
+**Reading it.**
+
+- **One user: smaller is faster, almost in proportion to file size.** Generating one token reads every weight once, so it is limited by memory bandwidth: Q4_K_M reads 2.50 GB per token, and 2.50 GB x 168 tok/s = 420 GB/s, about 65% of the card's 644 GB/s. Q3_K_M is the fastest (193 tok/s).
+- **Sixteen users: the order changes.** With 16 requests per step the weights are read once for all 16, so the GPU spends more time computing than reading. Low-bit formats then pay for their more complex unpacking: Q4_K_M (1,061) beats IQ4_XS (1,039) and Q3_K_M (949), even though both are smaller. The best multi-user level is not the smallest one.
+- **Q6_K prompt processing is slow** (4,902 tok/s, about 35% below its neighbours, with a spread of only 21 tok/s over 5 runs, so it is not noise). The ROCm build's matrix kernel for Q6_K is apparently slower on this GPU than the one for Q5_K/Q4_K. Generation is not affected. This matters only for long prompts, but it is a reason not to choose Q6_K as the default here.
+- **F16 vs BF16:** the same speed for generation; F16 is 9% faster at prompt processing. They are equal in quality (step 2.2).
+- **Memory:** KV cache and buffers take about 6.6 GB at every level (16 slots x 2,048 tokens, plus the desktop), so going from Q8_0 to Q4_K_M saves only 1.7 GB of the 16 GB. The big saving is BF16 to Q8_0 (3.8 GB).
+
+**Files.**
+
+- `tools/quant-speed.ps1`: llama-bench, then `run-baseline.ps1 -OutDir results/quant/concurrency` for each level.
+- `bench/quant_report.py`: joins llama-bench, load test, VRAM, perplexity and GSM8K into `results/quant/summary.csv` and `table.md`, and draws `quality_vs_speed.png` and `vram_and_throughput.png`.
+- PowerShell's `Out-File -Encoding utf8` writes a byte-order mark, so Python must read those JSON files with `encoding="utf-8-sig"`.
+
+**Verify.** `results/quant/table.md` has 8 rows with no `n/a` except F16's GSM8K (not run, since F16 is identical to BF16). Every `summary.csv` under `results/quant/concurrency/` shows `errors` = 0.
+
+**Concepts.**
+
+- **Memory-bound vs compute-bound:** at batch size 1 the GPU waits on memory, so fewer bytes per weight means more speed. At larger batches the same bytes serve many requests, arithmetic becomes the limit, and the cost of unpacking each format starts to matter.
+- **K-quants vs I-quants:** K-quants (Q4_K_M and others) store blocks of weights with per-block scales and are cheap to unpack. I-quants (IQ4_XS) use a lookup table (a non-uniform grid) to fit more accuracy per bit, at some extra compute.
+- **Bits per weight (bpw):** file size x 8 / parameter count. It is above the nominal number (Q4_K_M = 4.97, not 4.0) because of the scales and because some tensors are kept at higher precision.
+
+### 2.5 The trade-off, and the default quant
+
+**What and why.** This step puts quality and speed side by side and picks the level the rest of the project serves (DECISIONS D2.3).
+
+![Quality vs speed](../results/quant/quality_vs_speed.png)
+
+![Memory and throughput](../results/quant/vram_and_throughput.png)
+
+Full table: [results/quant/table.md](../results/quant/table.md).
+
+**In plain words.**
+
+- **Going from 16 bits to 8 bits is free.** Q8_0 halves the file, is 1.7x faster for one user and 1.3x faster at 16, and no quality check can tell it apart from BF16.
+- **Going from 8 bits down to about 4.5 bits is almost free.** Perplexity rises by 1 to 2%, GSM8K does not move beyond its noise, and speed keeps climbing.
+- **Below 4 bits it breaks.** Q3_K_M loses 17% on perplexity and about 3 points on GSM8K, and under load it is not even faster than Q4_K_M.
+- **The multi-user winner is not the smallest file.** At 16 users the GPU is limited by arithmetic, not memory, and Q4_K_M's simple unpacking beats the smaller IQ4_XS and Q3_K_M.
+
+**Recommendation: Q4_K_M** for serving. It has the highest 16-user throughput (1,061 tok/s) and the lowest 16-user p95 latency (2.03 s), with no task-level quality loss. For a single user who wants the fastest replies, IQ4_XS is about 6% faster with the same quality.
+
+**Caveats.**
+
+- One model (4B, dense) and one GPU. A larger model is more memory-bound and may favour smaller levels more (step 2.6 adds a 9B data point).
+- GSM8K tests maths reasoning in English. Quantization damage can show up first elsewhere (long-context recall, code, other languages), which these two checks do not cover.
+- The prompts are short (about 50 to 150 tokens). With long prompts, prompt-processing speed matters more, and there Q8_0 and IQ4_XS beat Q4_K_M.
+
+**Files.** `results/quant/summary.csv`, `table.md` and the two PNGs, all made by `bench/quant_report.py` from the committed raw results.
+
+**Verify.** `.venv/Scripts/python.exe -I bench/quant_report.py` rebuilds the same table and plots from `results/`.
+
+**Concepts.**
+
+- **Pareto front:** the set of levels where no other level is both faster and better. On perplexity vs single-user speed, the front here is Q6_K, Q5_K_M, IQ4_XS and Q3_K_M (BF16 and Q8_0 are beaten by Q6_K, Q4_K_M by IQ4_XS). On GSM8K, every level from BF16 to IQ4_XS ties within noise, so speed decides. The front only says which levels are worth considering; which one to pick depends on the metric that matters, here 16-user throughput.

@@ -85,3 +85,30 @@ Requirements: open license, a family readers recognize, an instruct model, small
 - **What it would need** (AMD docs checked 2026-12-18): Ubuntu 24.04 in WSL2, ROCm 7.14 inside it (the `/dev/dxg` "ROCDXG" path is built in from ROCm 7.13; the RX 9070 XT is listed), Docker with WSL access, and the image `rocm/vllm:rocm7.14.1_rdna_ubuntu24.04_py3.14_pytorch_2.11_vllm_0.23.0`. A WSL container also needs `--device=/dev/dxg` and mounts of `libdxcore.so`, `librocdxg.so` and `dids.conf` (librocdxg README).
 - **Known risks:** AMD documents vLLM for Radeon on native Linux only, not under WSL. The librocdxg README lists a WSL2 vLLM failure ("UVA is not available", vLLM PR #41496), and community reports say flash-attention kernels are missing for gfx1201.
 - **Effect on the project:** llama.cpp is the only engine benchmarked for now. The README states this as a limitation.
+
+## 2026-12-18 D2.1: Quantization set (decided)
+
+- **Choice:** BF16 (source), F16, Q8_0, Q6_K, Q5_K_M, Q4_K_M, plus the two optional levels IQ4_XS and Q3_K_M. All made with `llama-quantize` from the BF16 GGUF into `./models/gguf/` (gitignored); the original model folders were not touched.
+- **IQ4_XS without an importance matrix:** an imatrix needs a calibration run and calibration text, and choosing that text is a separate experiment. Without one, IQ4_XS is a slightly pessimistic version of itself. It still matched Q4_K_M on both quality checks, so the shortcut did not hide a result.
+- **Why both F16 and BF16:** Qwen3 is trained in BF16, and some GPU kernels are faster in F16. Measuring both shows the conversion is lossless (identical perplexity) and what the speed difference is.
+
+## 2026-12-18 D2.2: Task score method (decided)
+
+- **Choice:** GSM8K, full test set (1,319), 5-shot, chat template with multi-turn few-shot, greedy, 512 new tokens, scored by lm-evaluation-harness 0.4.13 through `llama-server`'s `/v1/chat/completions` (model type `local-chat-completions`). Headline metric: `exact_match, flexible-extract`.
+- **Why:** it tests the server as users reach it (same template, same endpoint), it needs no log-probabilities (which chat endpoints do not return), and maths answers break visibly when quantization damage piles up along a reasoning chain. flexible-extract is the headline because strict-match mostly measures whether the model copies the `####` answer format, which varies with no relation to bit width.
+- **Alternatives:** MMLU or HellaSwag (need log-likelihoods, so the `/v1/completions` route with a different prompt format), or a larger suite (hours per level).
+
+## 2026-12-18 D2.3: Default quantization for serving: Q4_K_M (decided)
+
+- **Choice:** Q4_K_M is the default for Phases 3 to 5. Runner-up: IQ4_XS. Quality reference if memory allows: Q8_0.
+- **Why:**
+  - **Fastest under load:** Q4_K_M has the highest throughput at 16 users (1,061 tok/s, 1.59x BF16) and the lowest p95 latency (2.03 s for 128 tokens). The project is about serving many users, so this is the deciding metric.
+  - **Quality cost too small to detect on a task:** GSM8K 89.2% vs 89.9% for BF16, inside one standard error (0.8 to 0.9 points). Perplexity is 1.7% higher, measurable but small.
+  - **Memory:** 9.2 GB while serving 16 x 2,048-token slots, which leaves about 6.8 GB for longer contexts, more slots or a second model.
+  - **Portable:** a K-quant runs well on every llama.cpp backend (ROCm, Vulkan, CPU), which matters for the Linux and container work in Phase 3.
+- **Why not the others:**
+  - IQ4_XS is 6% faster for one user and slightly better on both quality checks, but 2% slower at 16 users. It is a close second and the better pick for single-user chat.
+  - Q5_K_M and Q6_K cost 6% and 8% of 16-user throughput for a perplexity gain that does not show up on GSM8K. Q6_K also has slow prompt processing on this GPU (4,902 vs 7,554 tok/s).
+  - Q8_0 is indistinguishable from BF16 on quality, but 16% slower than Q4_K_M at 16 users and 1.7 GB larger.
+  - Q3_K_M is the only level with a clear quality loss (+17% perplexity, -2.9 points GSM8K), and it is slower than Q4_K_M at 8 and 16 users.
+- **Revisit if:** a task needs long prompts (re-check prompt throughput), or vLLM comes back (it uses different formats, such as AWQ or GPTQ, not GGUF).

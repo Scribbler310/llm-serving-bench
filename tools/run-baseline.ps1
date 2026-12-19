@@ -11,12 +11,14 @@ param(
     [int]$Port = 8080,
     [string]$OutDir = 'results/baseline',
     [string[]]$Extra = @(),          # extra llama-server flags, e.g. -Extra '--kv-unified'
-    [string]$Label = ''
+    [string]$Label = '',
+    [string]$ModelPath = ''          # any GGUF, opened read-only (e.g. an Ollama blob); overrides -Quant's file
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent; Set-Location $repo
 if ((ollama ps | Measure-Object -Line).Lines -gt 1) { throw "Ollama has a model loaded; stop it first (ollama stop <model>)." }
-$model = "models/gguf/qwen3-4b-instruct-2507-$Quant.gguf"
+$model = if ($ModelPath) { $ModelPath } else { "models/gguf/qwen3-4b-instruct-2507-$Quant.gguf" }
+if (-not (Test-Path $model)) { throw "model not found: $model" }
 $dev = if ($Backend -eq 'rocm') { 'ROCm0' } else { 'Vulkan0' }
 if ($Backend -eq 'rocm') { . "$PSScriptRoot/rocm-env.ps1" }
 $ctx = $Slots * $CtxPerSlot
