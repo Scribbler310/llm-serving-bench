@@ -1,0 +1,35 @@
+# Model weights and derived quantizations (never commit)
+models/
+*.gguf
+*.safetensors
+*.bin
+*.pt
+*.pth
+
+# Downloaded engine builds
+vendor/
+
+# Large or raw result dumps (small CSV/JSON summaries in results/ are kept)
+results/raw/
+*.log
+
+# Secrets
+.env
+*.env
+secrets/
+hf_token*
+*.token
+*.pem
+*.key
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# OS / editor
+Thumbs.db
+.DS_Store
+.vscode/
