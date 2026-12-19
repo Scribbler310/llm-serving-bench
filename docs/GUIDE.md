@@ -15,6 +15,9 @@ A lab notebook. Every step lists what was done and why, the exact commands (fail
   - [1.1 Get llama.cpp (Vulkan and ROCm builds)](#11-get-llamacpp-vulkan-and-rocm-builds)
   - [1.2 Convert the model to a BF16 GGUF](#12-convert-the-model-to-a-bf16-gguf)
   - [1.3 Compare the Vulkan and ROCm backends](#13-compare-the-vulkan-and-rocm-backends)
+  - [1.4 Run llama-server and confirm the GPU is used](#14-run-llama-server-and-confirm-the-gpu-is-used)
+  - [1.5 The load generator, and a surprise at 4 to 8 users](#15-the-load-generator-and-a-surprise-at-4-to-8-users)
+  - [1.6 Baseline results](#16-baseline-results)
 - Phase 2: Quantization sweep (not started)
 - Phase 3: Kubernetes (not started)
 - Phase 4: Observability and load (not started)
@@ -350,7 +353,7 @@ powershell -ExecutionPolicy Bypass -File tools/backend-compare.ps1
 | Q4_K_M | Vulkan | **8,150** | **197.6** |
 | Q4_K_M | ROCm | 7,561 | 167.8 |
 
-Decision D1.1 (DECISIONS.md): **Vulkan is the serving backend.** ROCm stays as a comparison point.
+Decision D1.1 (DECISIONS.md): **Vulkan is the serving backend.** ROCm stays as a comparison point. *Update: D1.2 reversed this after the concurrency tests in step 1.5. llama-bench measures one request at a time, and serving many users behaves differently.*
 
 **Verify.** Re-run `tools/backend-compare.ps1`. The numbers should land within a few percent of the table, unless the driver or the build changed.
 
@@ -359,3 +362,152 @@ Decision D1.1 (DECISIONS.md): **Vulkan is the serving backend.** ROCm stays as a
 - **pp vs tg:** `pp512` is prompt processing, reading 512 input tokens in one batch. It is compute-bound and drives *time to first token*. `tg128` is token generation, producing 128 tokens one at a time. Each token reads every weight once, so it is memory-bandwidth-bound and drives *how fast text streams*. Chat feels fast when tg is high. Long prompts (documents, RAG) feel fast when pp is high.
 - **`-ngl 99`:** offload up to 99 layers (all of them) to the GPU. **`-fa 1`:** flash attention, a fused attention kernel that saves memory and time.
 - **Why quantization speeds up generation:** fewer bytes per weight means fewer bytes to read per token. Q4_K_M is 3.2x smaller than BF16 and 2.7x faster at generation here.
+
+### 1.4 Run llama-server and confirm the GPU is used
+
+**What and why.** This starts the OpenAI-compatible server the way it will be benchmarked: 16 parallel slots of 2,048 tokens each, Prometheus metrics on, bound to localhost only. Then it proves from the log and from Windows counters that the model is really on the GPU.
+
+**Commands** (Git Bash, repo root):
+
+```bash
+vendor/vulkan/llama-server.exe -m models/gguf/qwen3-4b-instruct-2507-BF16.gguf -dev Vulkan0 -ngl 99 -fa on \
+  -c 32768 -np 16 --metrics --host 127.0.0.1 --port 8080 -lv 4 > results/raw/server-bf16.log 2>&1
+```
+
+The first start ran without `-lv 4`. The default log level does not print the offload lines, so the server was restarted with verbose logging.
+
+```powershell
+# PowerShell, while the server runs
+Invoke-RestMethod http://127.0.0.1:8080/health                     # status: ok
+Select-String -Path results\raw\server-bf16.log -Pattern 'offload|buffer size|KV|flash_attn|using device'
+(Get-Counter '\GPU Adapter Memory(*)\Dedicated Usage').CounterSamples | Where-Object CookedValue -gt 1e8
+$b = @{ messages=@(@{role='user';content='In one sentence, what is a KV cache?'}); max_tokens=60; temperature=0 } | ConvertTo-Json -Depth 4
+Invoke-RestMethod http://127.0.0.1:8080/v1/chat/completions -Method Post -ContentType 'application/json' -Body $b
+(Invoke-WebRequest http://127.0.0.1:8080/metrics -UseBasicParsing).Content
+```
+
+Key log lines:
+
+```text
+llama_prepare_model_devices: using device Vulkan0 (AMD Radeon RX 9070 XT) - 15408 MiB free
+load_tensors: offloaded 37/37 layers to GPU
+load_tensors:      Vulkan0 model buffer size =  7672.62 MiB
+llama_context: flash_attn            = enabled
+llama_kv_cache: size = 4608.00 MiB (  2048 cells,  36 layers, 16/16 seqs), K (f16): 2304.00 MiB, V (f16): 2304.00 MiB
+```
+
+The KV cache is **4,608 MiB, exactly as predicted in DECISIONS D0.4** (147,456 bytes per token x 32,768 tokens). Windows reported 14.5 GB of dedicated GPU memory in use, which includes the desktop's own share.
+
+**Verify.** `/health` returns `ok`, the log says `offloaded 37/37 layers to GPU`, and `/metrics` lists counters such as `llamacpp:tokens_predicted_total`.
+
+**Concepts.**
+
+- **Slots (`-np`):** llama-server's parallel request lanes. Each slot gets `c / np` tokens of context (here 32,768 / 16 = 2,048). **Continuous batching** (on by default) packs one token from every active slot into a single GPU step, so the weights are read once per step for all users. That is why total throughput grows with users.
+- **Prometheus metrics endpoint:** `/metrics` returns plain-text counters and gauges. Prometheus scrapes it periodically in Phase 4.
+
+### 1.5 The load generator, and a surprise at 4 to 8 users
+
+**What and why.** `bench/loadgen.py` simulates C users, each sending a request, waiting for the full streamed answer, then sending the next (a *closed loop*). Every request streams, so the time to the first token can be measured. Output length is pinned (`max_tokens=128` and `ignore_eos`), so every request does the same amount of work and runs are comparable.
+
+**Commands** (Git Bash, repo root):
+
+```bash
+.venv/Scripts/python.exe -m pip install httpx
+.venv/Scripts/python.exe -I bench/make_prompts.py          # writes bench/prompts/v1.jsonl (64 prompts, seed 20261218)
+.venv/Scripts/python.exe -I bench/loadgen.py --label vulkan-bf16 --server-flags "<server command>"
+```
+
+**What went wrong, and how it was found.** The first sweeps on one long-running server gave numbers that made no sense. Four users got barely more total throughput than one, and 8 users got less per request than 16:
+
+```text
+first sweep, one server (warmup: 2 single requests)
+c=  1  TTFT p50     33 ms  total    71 tok/s
+c=  4  TTFT p50    953 ms  total   128 tok/s     <- TTFT 30x worse
+c=  8  TTFT p50    247 ms  total   181 tok/s
+c= 16  TTFT p50    462 ms  total   510 tok/s
+```
+
+The investigation took four steps:
+
+1. **Shader warmup (part of the answer).** The Vulkan backend compiles GPU shaders the first time it sees each batch size (`ggml_vulkan: codegen: on`). A second sweep fixed the TTFT (953 to 94 ms), but throughput at 4 and 8 users stayed low. Fix: `loadgen.py` now warms up at the run's peak concurrency.
+2. **Backend or server?** `llama-batched-bench` measures each batch size directly, without HTTP or slots:
+
+   ```powershell
+   .\vendor\vulkan\llama-batched-bench.exe -m <gguf> -dev Vulkan0 -ngl 99 -fa on -c 40960 -npp 128 -ntg 128 -npl 1,2,3,4,6,8,12,16 --output-format jsonl
+   #   FAILED first with "-o jsonl" (not a batched-bench flag); the right flag is --output-format jsonl
+   ```
+
+   This showed a second, real backend effect: **Vulkan's generation speed stalls between batch 3 and 8**, then jumps at 12, while ROCm scales smoothly (table in step 1.6). Even so, ROCm at batch 4 gave 249 tok/s here but only 69 through the server, so the server added its own problem.
+3. **The server's own logs** (`print_timing ... eval time`) showed each request decoding at only 10 to 20 tok/s with 4 to 8 users, versus 47 with 16. The slowdown was inside llama-server, not in the harness. Turning on `--kv-unified` made it worse: requests queued, with TTFT up to 11 s.
+4. **Order matters.** Running 4 users on a *fresh* server gave 425 tok/s. Running 16 users first and then 4 users gave 196 tok/s. The slot IDs in the log explain it. On a fresh server the 4 users land in slots 0 to 3. After a 16-user burst, the server's least-recently-used slot picker spreads them across slots 0 to 15. With a non-unified KV cache, each GPU step then costs about as much as all 16 slots. Erasing the slots (`POST /slots/{id}?action=erase`, which needs `--slot-save-path`) recovered only part of the loss (273 tok/s, slots 3, 4, 7 and 8).
+
+**Fix for the baseline** (DECISIONS D1.3): each concurrency level runs on a freshly started server (`tools/run-baseline.ps1`). This measures the server at its best for each level. The after-burst slowdown is a real production issue, since traffic does burst, so it is carried into Phase 4.
+
+**Files.**
+
+- `bench/make_prompts.py`: builds the fixed prompt set from templates and a fixed seed. `bench/prompts/v1.jsonl` is the committed output.
+- `bench/loadgen.py`: the async load generator (httpx). It records TTFT, end-to-end latency, output tokens and decode tok/s per request, and per level p50/p95/p99 plus total throughput. It writes `requests.csv`, `summary.csv` and `run.json` (git SHA, server flags, `/props`). `--append` adds to existing files when each level runs separately.
+- `tools/run-baseline.ps1`: for one backend and quant, starts a fresh server per concurrency level, waits for `/health`, records GPU memory, runs `loadgen.py`, and stops the server.
+
+**Verify.** Run `.venv/Scripts/python.exe -I bench/loadgen.py --label smoke --out results/raw --concurrency 1 4` against a running server. It should print one line per level with `err=0`.
+
+**Concepts.**
+
+- **TTFT (time to first token):** the delay between sending a request and seeing the first word. It is dominated by queueing plus prompt processing.
+- **p50 / p95 / p99:** percentiles. p95 = 3 s means 95% of requests finished within 3 s. Tail percentiles (p95, p99) matter more than averages for user experience and SLOs.
+- **Per-request vs total tok/s:** per-request is how fast one user's text streams. Total is the server's combined output. Batching trades a little per-request speed for much more total throughput.
+
+### 1.6 Baseline results
+
+**Commands** (PowerShell, repo root):
+
+```powershell
+foreach ($b in 'rocm','vulkan') { foreach ($q in 'BF16','Q4_K_M') {
+  powershell -ExecutionPolicy Bypass -File tools/run-baseline.ps1 -Backend $b -Quant $q } }
+```
+
+Each level: fresh server, `-np 16 -c 32768 -fa on -ngl 99`, 2 warmup rounds at that level, then max(16, 4 x users) requests of 128 output tokens.
+
+| Config | Users | TTFT p50 / p95 (ms) | Latency p50 / p95 / p99 (s) | Per-request tok/s | Total tok/s |
+|---|---|---|---|---|---|
+| rocm-bf16 | 1 | 37 / 45 | 1.97 / 1.98 / 1.99 | 65.7 | 65 |
+| rocm-bf16 | 4 | 117 / 131 | 2.24 / 2.26 / 2.27 | 59.6 | 229 |
+| rocm-bf16 | 8 | 177 / 275 | 2.48 / 2.57 / 2.57 | 55.2 | 411 |
+| rocm-bf16 | 16 | 280 / 534 | 2.98 / 3.22 / 3.22 | 47.2 | 676 |
+| vulkan-bf16 | 1 | 32 / 47 | 1.79 / 1.80 / 1.80 | 72.5 | 72 |
+| vulkan-bf16 | 4 | 137 / 170 | 3.33 / 3.35 / 3.36 | 39.7 | 154 |
+| vulkan-bf16 | 8 | 233 / 274 | 4.81 / 4.93 / 4.93 | 27.6 | 212 |
+| vulkan-bf16 | 16 | 405 / 456 | 3.69 / 3.73 / 3.74 | 38.7 | 556 |
+| rocm-q4_k_m | 1 | 30 / 31 | 0.82 / 0.82 / 0.82 | 161.6 | 157 |
+| rocm-q4_k_m | 4 | 75 / 99 | 1.17 / 1.19 / 1.19 | 116.4 | 438 |
+| rocm-q4_k_m | 8 | 155 / 215 | 1.42 / 1.48 / 1.48 | 100.1 | 718 |
+| rocm-q4_k_m | 16 | 328 / 400 | 1.97 / 2.05 / 2.05 | 77.2 | 1048 |
+| vulkan-q4_k_m | 1 | 23 / 39 | 0.70 / 0.71 / 0.71 | 188.8 | 183 |
+| vulkan-q4_k_m | 4 | 75 / 262 | 0.98 / 1.15 / 1.15 | 142.5 | 506 |
+| vulkan-q4_k_m | 8 | 277 / 602 | 1.68 / 2.00 / 2.01 | 90.6 | 595 |
+| vulkan-q4_k_m | 16 | 294 / 505 | 2.31 / 2.51 / 2.52 | 63.1 | 877 |
+
+
+GPU memory in use (Windows counter): BF16 about 14.7 GB (ROCm) or 14.5 GB (Vulkan); Q4_K_M about 9.2 GB or 8.9 GB.
+
+Generation throughput by batch size (`llama-batched-bench`, tok/s, Vulkan after a warm rerun):
+
+| Config | B1 | B2 | B4 | B8 | B12 | B16 |
+|---|---|---|---|---|---|---|
+| ROCm BF16 | 66 | 120 | 249 | 479 | 690 | 879 |
+| Vulkan BF16 | 72 | 133 | 164 | 237 | 536 | 698 |
+| ROCm Q4_K_M | 163 | 300 | 493 | 916 | 1,283 | 1,599 |
+| Vulkan Q4_K_M | 147 | 281 | 494 | 703 | 975 | 1,251 |
+
+**Reading it.**
+
+- **One user:** Vulkan is about 10 to 17% faster, matching llama-bench.
+- **From 8 users up:** ROCm wins. At BF16 it delivers 411 vs 212 tok/s at 8 users and 676 vs 556 at 16, with lower latency at every level from 4 users.
+- **Q4_K_M vs BF16** is roughly 1.6x to 2.4x more throughput on either backend, previewing Phase 2.
+- **Latency stays low:** at 16 users on ROCm Q4_K_M, p95 latency for a 128-token answer is 2.05 s, and p95 TTFT is 0.4 s.
+
+Decision D1.2: **ROCm serves from here on**, and Vulkan stays as a comparison point.
+
+**Files.** `results/baseline/<config>/` (`summary.csv`, `requests.csv`, one `run-c<N>.json` per level with the exact server command, `vram_gb.txt`), `results/baseline/summary_all.csv`, `results/baseline/table.md`, `results/batched/*.jsonl`.
+
+**Verify.** Re-run one config. Totals should land within about 5%.

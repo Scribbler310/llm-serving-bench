@@ -59,8 +59,22 @@ Requirements: open license, a family readers recognize, an instruct model, small
 - **Options:** a repo-only identity with your GitHub noreply address (`<id>+<username>@users.noreply.github.com`), recommended for a public repo; a repo-only identity with a real email; or a global setting.
 - **Choice:** a repo-only identity, `Scribbler310 <103482491+Scribbler310@users.noreply.github.com>` (GitHub noreply), set with `git config` without `--global`. Global git settings are unchanged.
 
-## 2026-12-18 D1.1: Serving backend (decided)
+## 2026-12-18 D1.1: Serving backend (SUPERSEDED by D1.2)
 
 - **Options:** llama.cpp Vulkan build, llama.cpp ROCm (HIP) build. Both are b13468, measured on the same files with the same flags (results/backend/summary.md).
 - **Choice:** Vulkan.
 - **Why:** It generates tokens 10% faster at BF16 and 18% faster at Q4_K_M, and token generation is what users feel in chat. It also needs no extra libraries (ROCm needed 3.3 GB of AMD wheels plus a per-GPU kernel package), and on Linux it needs only `/dev/dri` in a container. ROCm's one clear win is 42% faster prompt processing at BF16, so it stays as a comparison point in the quantization sweep. ROCm is also the only route to vLLM.
+
+## 2026-12-18 D1.2: Serving backend, revised (decided)
+
+- **What changed:** D1.1 was based on `llama-bench`, which measures one request at a time. Under concurrency (`llama-batched-bench`, and the load generator on fresh servers), Vulkan's generation speed stalls between batch 3 and 8, while ROCm scales smoothly.
+- **Choice:** ROCm (HIP) build for serving. Vulkan stays as a comparison point.
+- **Why:** At BF16, ROCm delivers 1.9x the total throughput at 8 users (411 vs 212 tok/s) and 22% more at 16 users (676 vs 556), with lower latency at every level from 4 users up. Q4_K_M behaves the same way from 8 users (718 vs 595, 1,048 vs 877). Vulkan wins only at 1 user (10 to 17%) and at 4 users for Q4_K_M. This project is about serving many users. ROCm is also the backend that carries over to Linux and WSL for Kubernetes, where Vulkan has no native AMD driver under WSL.
+- **Cost:** about 3.3 GB of AMD ROCm wheels in `.venv-rocm`, set up by `tools/rocm-env.ps1`.
+
+## 2026-12-18 D1.3: Baseline method, one fresh server per concurrency level (decided)
+
+- **Problem found:** on a long-running llama-server (`-np 16`, non-unified KV cache), a lower-concurrency run that follows a higher one is up to 2.2x slower (4 users: 425 tok/s fresh vs 196 after a 16-user burst). The least-recently-used slot picker spreads requests across slots 0 to 15, and each GPU step then costs about as much as all 16 slots. `--kv-unified` was worse (requests queued). Erasing slots recovered only part of the loss.
+- **Options:** a fresh server per level; `-np` equal to the level; one shared server (realistic, but order-dependent).
+- **Choice:** a fresh server per level, with `-np 16` kept fixed so the memory layout is identical across levels.
+- **Why:** The results are reproducible and independent of run order, and they show the server at its best. The after-burst behaviour is a real production risk, so it is tested on purpose in Phase 4 (load ramps against the SLOs), where fixes such as matching `-np` to the expected load can be compared.
