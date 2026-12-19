@@ -187,3 +187,24 @@ git add -A; git commit -m "Phase 0: inventory, model and engine decisions, guide
 ```
 
 **Verify.** `git log --format='%an <%ae> %s'` should show the noreply address on every commit. `git config --global user.email` should still print nothing.
+
+### 0.7 Download the primary model
+
+**What and why.** This fetches the full-precision (BF16) source for every quantization in the study (DECISIONS D0.4). It goes into `models/`, which is gitignored, so the weights never enter git.
+
+**Commands** (Git Bash, repo root). This uses `huggingface_hub`, which was already installed for the user. `python -I` stops Python from loading stray modules from the current folder.
+
+```bash
+mkdir -p models/Qwen3-4B-Instruct-2507
+python -I -c "
+from huggingface_hub import snapshot_download
+p = snapshot_download('Qwen/Qwen3-4B-Instruct-2507', local_dir=r'C:/Users/badit/projects/llm-serving-bench/models/Qwen3-4B-Instruct-2507')
+print('done', p)
+"
+```
+
+It took about 2 minutes on this connection.
+
+**Files.** `models/Qwen3-4B-Instruct-2507/` holds 3 safetensors shards (3,775 + 3,803 + 96 MiB, 7.6 GiB = 8.04 GB in total), plus `config.json`, the tokenizer files and the LICENSE (Apache-2.0).
+
+**Verify.** `du -sh models/Qwen3-4B-Instruct-2507` should print about `7.6G`, and `git status` should show nothing from `models/`.
