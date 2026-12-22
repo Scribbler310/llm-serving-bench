@@ -1,0 +1,31 @@
+# CI only: deploy/ci/fake_llama.py as the `llama-server` Service, so deploy/k8s/gateway.yaml runs
+# unchanged on a cluster without a GPU. The script comes from the ConfigMap `fake-llama`:
+#   kubectl -n llm create configmap fake-llama --from-file=deploy/ci/fake_llama.py
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: llama-server, namespace: llm, labels: { app: llama-server } }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: llama-server } }
+  template:
+    metadata:
+      labels: { app: llama-server }
+      annotations: { prometheus.io/scrape: "true", prometheus.io/port: "8080", prometheus.io/path: /metrics }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 10001 }
+      containers:
+        - name: fake
+          image: python:3.12-slim
+          command: ["python", "-u", "/app/fake_llama.py"]
+          ports: [{ name: http, containerPort: 8080 }]
+          readinessProbe: { httpGet: { path: /health, port: http }, periodSeconds: 2 }
+          volumeMounts: [{ name: code, mountPath: /app, readOnly: true }]
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+      volumes: [{ name: code, configMap: { name: fake-llama } }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: llama-server, namespace: llm }
+spec:
+  selector: { app: llama-server }
+  ports: [{ name: http, port: 8080, targetPort: http }]

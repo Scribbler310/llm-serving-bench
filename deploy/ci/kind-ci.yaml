@@ -1,0 +1,6 @@
+# CI cluster: like deploy/k8s/kind-config.yaml without the GPU and model mounts (no /dev/dxg on a runner) and
+# without a host port, so it can run next to the main cluster; tests reach the gateway by port-forward.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane

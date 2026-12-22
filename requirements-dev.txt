@@ -1,0 +1,4 @@
+# Lint and tests (CI and local): gateway dependencies plus the test tools, pinned from .venv-gateway.
+-r deploy/gateway/requirements.txt
+pytest==9.2.0
+ruff==0.17.8

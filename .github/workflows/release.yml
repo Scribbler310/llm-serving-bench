@@ -1,0 +1,28 @@
+# On a version tag (v1.0.0, ...), build the gateway and load generator images and push them to the
+# GitHub Container Registry as ghcr.io/<owner>/llm-gateway and ghcr.io/<owner>/llm-loadgen.
+# The GPU image is not published: it bundles AMD ROCm libraries and is built locally (GUIDE 3.1).
+name: Release images
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  images:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Log in to ghcr.io
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Build and push
+        run: |
+          owner=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          tag=${GITHUB_REF_NAME#v}
+          docker build -t ghcr.io/$owner/llm-gateway:$tag deploy/gateway
+          docker build -f deploy/loadgen/Dockerfile -t ghcr.io/$owner/llm-loadgen:$tag .
+          docker push ghcr.io/$owner/llm-gateway:$tag
+          docker push ghcr.io/$owner/llm-loadgen:$tag

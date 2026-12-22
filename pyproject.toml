@@ -1,0 +1,13 @@
+# Tool settings only; this repo is not a Python package.
+[tool.ruff]
+line-length = 130
+target-version = "py312"
+extend-exclude = ["vendor", "models", "data", "results"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+# Long lines are allowed: tables, PromQL and plot calls read better unwrapped.
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "deploy/gateway/tests"]

@@ -32,7 +32,7 @@ def panel(pid, title, exprs, x, y, unit="short", slo=None, w=12, h=8, desc="", a
 CHAT = 'route="/v1/chat/completions"'
 panels = [
     panel(1, "Time to first token, p95 (SLO 1 s)",
-          [(f'histogram_quantile(0.95, sum by (le, app) (rate(gateway_ttft_seconds_bucket[1m])))', "{{app}}")],
+          [('histogram_quantile(0.95, sum by (le, app) (rate(gateway_ttft_seconds_bucket[1m])))', "{{app}}")],
           0, 0, "s", slo=1.0, desc="Measured by the gateway on streamed requests."),
     panel(2, "End-to-end latency, p95 (SLO 4 s)",
           [(f'histogram_quantile(0.95, sum by (le, app) (rate(gateway_request_seconds_bucket{{{CHAT}}}[1m])))', "{{app}}")],
@@ -61,6 +61,13 @@ dash = {
     "uid": "llm-serving", "title": "LLM serving (llama-server on RX 9070 XT)", "schemaVersion": 39, "version": 1,
     "refresh": "5s", "time": {"from": "now-30m", "to": "now"}, "tags": ["llm"], "timezone": "browser", "panels": panels,
 }
-out = Path("deploy/k8s/monitoring/llm-serving.json")
-out.write_text(json.dumps(dash, indent=2) + "\n", encoding="utf-8")
-print(f"wrote {out}")
+OUT = Path(__file__).resolve().parent.parent / "deploy" / "k8s" / "monitoring" / "llm-serving.json"
+
+
+def render() -> str:
+    return json.dumps(dash, indent=2) + "\n"
+
+
+if __name__ == "__main__":
+    OUT.write_text(render(), encoding="utf-8", newline="\n")
+    print(f"wrote {OUT.relative_to(OUT.parents[3])}")

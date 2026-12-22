@@ -2,7 +2,15 @@
 
 Serving and benchmarking an open LLM on a consumer AMD GPU (Radeon RX 9070 XT, 16 GB, RDNA4 / gfx1201): speed and quality across quantization levels and concurrency, a local Kubernetes deployment behind a FastAPI gateway, Prometheus and Grafana monitoring with two SLOs, and CI/CD. No cloud, $0 budget.
 
-**Status:** Phases 1 to 4 done (llama.cpp baseline, quantization sweep, Kubernetes deployment with a gateway, Prometheus and Grafana monitoring with SLO capacity tests; vLLM deferred). Default serving quant: **Q4_K_M**. Phase 5 (CI/CD and write-up) is next, after review. See [docs/DECISIONS.md](docs/DECISIONS.md).
+**Status:** all five phases done: llama.cpp baseline, quantization sweep, Kubernetes deployment behind a gateway, Prometheus and Grafana with SLO capacity tests, and CI/CD (vLLM deferred, DECISIONS D1.4). Default serving quant: **Q4_K_M**. Decisions and their outcomes: [docs/DECISIONS.md](docs/DECISIONS.md).
+
+## What I found
+
+- **Q4_K_M is the serving default.** Against BF16 it costs 1.7% perplexity and no measurable GSM8K score (89.2% vs 89.9%, standard error about 0.9 points), and serves 16 users at 1,061 tok/s on one 16 GB card (Phase 2).
+- **Kubernetes and the gateway cost nothing measurable; the WSL2 GPU path costs a third.** The same server in a container on Windows loses 15% at 1 user and 32% at 16 users, and the kind pod and the gateway add nothing on top (Phase 3).
+- **Under open-loop traffic, capacity is 1 req/s in the cluster and 2 req/s native** at p95 TTFT 1 s and p95 latency 4 s. Latency, not time to first token, breaks first: requests spread over the server's 16 slots decode at about half their closed-loop speed (Phase 4).
+- **Some fixes did not help, and are kept in the record:** `--no-cache-prompt` changed nothing, and `--kv-unified` queued requests for 15 to 30 s.
+- **Every change is checked on a fresh cluster.** CI deploys the real manifests with a stub model server and runs auth, streaming, rate-limit, load and scrape checks (Phase 5).
 
 ## Architecture
 
@@ -113,9 +121,25 @@ SLOs: time to first token p95 at most 1 s, end-to-end p95 at most 4 s, errors un
 
 ![Grafana dashboard during the Phase 4 runs](docs/img/grafana-phase4.png)
 
+### CI/CD (Phase 5)
+
+| Workflow | When | What |
+|---|---|---|
+| `ci.yml` | every push and pull request | ruff, 15 unit tests, then `tools/ci-smoke.sh`: a fresh kind cluster with the real gateway, Prometheus and Grafana manifests and a stub model server; checks auth, streaming, request IDs, the rate limit, an open-loop run and Prometheus targets |
+| `release.yml` | tag `v*` | builds the gateway and load generator images and pushes them to the GitHub Container Registry |
+
+The GPU path cannot run on GitHub's runners, so the benchmarks stay manual (DECISIONS D5.1). All of it runs locally: [GUIDE Phase 5](docs/GUIDE.md#phase-5-cicd-and-write-up).
+
+## Limitations
+
+- One machine and one consumer GPU, under Windows; the cluster is kind on Docker Desktop, not a multi-node cluster.
+- The model is small (4B, plus a 9B check); answers are fixed at 128 tokens, and prompts are short chat questions.
+- The gateway's rate limit is per replica (in memory), so with 2 replicas a key gets twice the configured limit (GUIDE 5.2).
+- Why decode steps get faster as more requests share them (GUIDE 4.5) is measured but not explained.
+
 ## Reproduce
 
-Everything, step by step, including the commands that failed: [docs/GUIDE.md](docs/GUIDE.md). What the machine has: [docs/inventory.md](docs/inventory.md). The deployment: `deploy/` (image definitions, Kubernetes manifests, monitoring), started as in GUIDE 3.1 to 3.3 and 4.1 to 4.3.
+Everything, step by step, including the commands that failed: [docs/GUIDE.md](docs/GUIDE.md). What the machine has: [docs/inventory.md](docs/inventory.md). The deployment: `deploy/` (image definitions, Kubernetes manifests, monitoring), started as in GUIDE 3.1 to 3.3 and 4.1 to 4.3. Lint, tests and the smoke test: `ruff check .`, `pytest -q`, `tools/ci-smoke.sh`.
 
 ## Sources
 

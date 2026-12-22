@@ -37,7 +37,10 @@ A lab notebook. Every step lists what was done and why, the exact commands (fail
   - [4.3 The second upstream and the open-loop load generator](#43-the-second-upstream-and-the-open-loop-load-generator)
   - [4.4 Capacity against the SLOs](#44-capacity-against-the-slos)
   - [4.5 Why 3 req/s fails: two server flags and three reruns](#45-why-3-reqs-fails-two-server-flags-and-three-reruns)
-- Phase 5: CI/CD and write-up (not started)
+- [Phase 5: CI/CD and write-up](#phase-5-cicd-and-write-up)
+  - [5.1 Lint and unit tests](#51-lint-and-unit-tests)
+  - [5.2 Smoke test on a throwaway cluster](#52-smoke-test-on-a-throwaway-cluster)
+  - [5.3 The workflows](#53-the-workflows)
 - [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
@@ -1131,6 +1134,70 @@ tools/run-rate3-reruns.sh      # restart with default flags, then 3 req/s three 
 **Verify.** `summary.csv` rows match the printed lines in each `run.log`, and `run.json` holds the capacity under the corrected rule.
 
 
+## Phase 5: CI/CD and write-up
+
+**Goal:** every change is checked automatically (lint, unit tests, and a deployment of the real manifests on a fresh cluster), version tags publish the images, and the README states what was found. Scope and limits: DECISIONS D5.1.
+
+### 5.1 Lint and unit tests
+
+**What and why.** ruff for the Python code (settings in `pyproject.toml`), and pytest for the logic that the results depend on:
+
+- `tests/test_openloop.py`: the capacity rule, including the native sweep from 4.4 (3 req/s fails, 4 and 5 pass, so capacity is 2, not 5; T28) and the SLO flags;
+- `tests/test_loadgen.py`: the streaming parser against a fake server, including reasoning tokens (T16), HTTP errors and empty streams;
+- `tests/test_dashboard.py`: the committed Grafana JSON must equal what `tools/make_dashboard.py` generates, so the two cannot drift;
+- `deploy/gateway/tests/test_gateway.py`: the 6 gateway tests from 3.3.
+
+**Commands:**
+
+```bash
+.venv-gateway/Scripts/python.exe -m pip install -r requirements-dev.txt   # adds pytest 9.2.0, ruff 0.17.8
+.venv-gateway/Scripts/python.exe -m ruff check .      # All checks passed!
+.venv-gateway/Scripts/python.exe -m pytest -q         # 15 passed
+```
+
+The first ruff run found 27 issues, mostly long lines and one-line `if x: return y` statements in `tools/gguf_meta.py` (rewritten). Long lines are allowed (`E501` ignored): PromQL and table rows read better unwrapped.
+
+### 5.2 Smoke test on a throwaway cluster
+
+**What and why.** The unit tests cannot show that the manifests work together. `tools/ci-smoke.sh` creates a separate kind cluster (`llm-ci`, from `deploy/ci/kind-ci.yaml`: no GPU, no host port, so it runs next to the main cluster) and deletes it at the end. GitHub's runners have no GPU, so `deploy/ci/fake_llama.py` (standard library only, run from a ConfigMap in the plain Python image) answers as `llama-server`: `/health`, `/metrics` and streamed chat completions. The gateway, Prometheus and Grafana manifests run unchanged. The script checks:
+
+1. a server-side dry run of every manifest, the GPU server included (the API server validates them without running them);
+2. through the gateway: health, 401 without a key, the request ID echoed, JSON and streamed answers;
+3. the rate limit: 120 requests at once must see some 429s;
+4. an open-loop run in the cluster with `tools/run-slo.sh` (2 and 5 req/s, 15 s each): capacity must be 5 req/s against the fake server;
+5. Prometheus scrapes 3 pods (2 gateways and the server) and has gateway metrics.
+
+**Commands:**
+
+```bash
+tools/ci-smoke.sh            # KEEP=1 leaves the cluster up for a look
+#   burst of 120: 81 x 200, 39 x 429
+#   rate  5.00/s  n=  75 err=  0  TTFT p95   0.01 s  latency p95   0.17 s    160.0 tok/s  PASS
+#   llm-pods targets up: 3 (2 gateway + 1 llama-server)
+#   SMOKE TEST PASSED
+```
+
+The first run stopped at the deploy step: on Windows `python3` is the Microsoft Store stub (T32).
+
+**Result worth noting.** 81 of the 120 burst requests passed, not 60. Each of the two gateway replicas keeps its own token bucket in memory, so a key's real limit is the configured limit times the number of replicas. A shared limit would need a store both replicas use (for example Redis). It is recorded as a known limitation, not fixed.
+
+**Concepts.**
+
+- **Server-side dry run:** `kubectl apply --dry-run=server` sends the objects through the API server's validation and admission without storing them. It catches schema errors that a client-side check misses, but not runtime problems such as a missing device.
+- **Test double:** a stand-in with the same interface as the real dependency. The fake server tests the plumbing (routing, auth, streaming, metrics), not the model.
+
+### 5.3 The workflows
+
+**What and why.**
+
+- `.github/workflows/ci.yml`, on every push and pull request: job `test` (ruff, pytest) and then job `smoke` (installs kind v0.33.0, checking its SHA-256 against the release, then runs `tools/ci-smoke.sh`). These are the commands from 5.1 and 5.2.
+- `.github/workflows/release.yml`, on a tag `v*`: builds the gateway and load generator images and pushes them to the GitHub Container Registry with the workflow's own token. The GPU image is not published: it bundles AMD's ROCm libraries and needs a local llama.cpp tarball (3.1).
+
+Action versions are the ones already in use in the other repos (`actions/checkout@v4`, `actions/setup-python@v5`). Registry login uses plain `docker login`, with no third-party action.
+
+**Verify.** Both files parse as YAML, and both kind download URLs answer 200. The workflows have not run on GitHub yet: this repo has no remote.
+
+
 ## Troubleshooting
 
 Every problem hit so far, the symptom you would see, and the fix. Newest phase last.
@@ -1168,3 +1235,5 @@ Every problem hit so far, the symptom you would see, and the fix. Newest phase l
 | T29 | `kubectl run -i --rm` for the load generator printed nothing | The pod can finish before `kubectl` attaches, and the output is lost | `kubectl run` without `-i`, then `kubectl logs -f` (`tools/run-slo.sh`) | 4.3 |
 | T30 | The Grafana port-forward exited with code 1 after a dashboard change, and localhost:3000 stopped answering | `kubectl port-forward svc/...` attaches to one pod; the rollout replaced that pod | Start the port-forward again after every Grafana rollout | 4.2 |
 | T31 | Error-ratio panel showed "No data" during clean runs, then a y axis up to 10000% | `errors / total` has no series when there are no errors; with the series flat at 0, Grafana's automatic y range ran to 10000% | Query `1 - ok / total`; fixed y range 0 to 5% (`axis=` in `tools/make_dashboard.py`) | 4.2 |
+| T32 | `tools/ci-smoke.sh` stopped at the deploy step with `Python was not found; run without arguments to install from the Microsoft Store` (exit 49) | On Windows, `python3` on PATH is the Store's placeholder, so `command -v python3` finds it | Pick the first interpreter that actually runs (`python3 -c ''`, then `python`) | 5.2 |
+| T33 | `git diff` warned `CRLF will be replaced by LF` for `.sh` and `.py` files edited by a Python script (Claude's mistake; caught before any script broke) | `Path.write_text` on Windows writes CRLF; bash fails on `\r` | Rewrote the files with LF; `make_dashboard.py` writes with `newline="\n"`; `.gitattributes` also pins `*.yml`, `*.json` and `*.toml` to LF | 5.1 |

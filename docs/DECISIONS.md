@@ -155,3 +155,10 @@ Requirements: open license, a family readers recognize, an instruct model, small
 - **Problem (GUIDE 4.5):** on a long-running server, per-request decode speed under open-loop traffic is about half the closed-loop figure, and native latency p95 at 3 req/s sits on the 4 s line.
 - **Tested:** `--no-cache-prompt` (no change beyond noise) and `--kv-unified` (15 to 30 s of queueing even at 2 req/s, as in Phase 1).
 - **Decision:** keep the default flags on both upstreams. Not tested, left for later: fewer slots than 16 (fewer sequences per step but less spread), and measuring GPU clocks during partial load.
+
+## 2026-12-21 D5.1: What CI checks, and what it cannot (decided at the start of Phase 5)
+
+- **CI (GitHub Actions, on every push):** ruff and pytest, then a smoke test that deploys the real gateway and monitoring manifests on a fresh kind cluster with a stub model server (`deploy/ci/fake_llama.py`) and runs auth, streaming, rate-limit, open-loop and scrape checks (GUIDE 5.2).
+- **Not in CI:** anything that needs the GPU. GitHub's hosted runners have none, and a self-hosted runner on this PC would run untrusted workflow code on a personal machine. The GPU image, the benchmarks and the SLO sweeps stay manual and documented (GUIDE 3.1, 4.4).
+- **CD:** a version tag publishes the gateway and load generator images to the GitHub Container Registry. There is no deployment target to roll out to (the cluster is local), so "deploy" stops at published images.
+- **Status:** written and run locally (lint, 15 tests, smoke test passed). The workflows run on GitHub only once the repo has a remote, which needs the user's decision.

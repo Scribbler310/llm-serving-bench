@@ -22,8 +22,8 @@ import platform
 import statistics
 import subprocess
 import time
-from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
@@ -233,7 +233,7 @@ def main() -> None:
     write_csv(out / "summary.csv", summary_rows, a.append)
     meta = {
         "label": a.label,
-        "time_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "time_utc": datetime.now(UTC).isoformat(timespec="seconds"),
         "git_sha": git_sha(),
         "url": a.url,
         "prompt_set": Path(a.prompts).name,

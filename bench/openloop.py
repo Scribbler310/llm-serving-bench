@@ -76,6 +76,19 @@ def summarize(rate: float, results: list[Result], window_s: float) -> dict:
     return row
 
 
+def capacity_rps(rows: list[dict]) -> float:
+    """Highest rate at which this rate and every lower one met the SLOs (0 if the lowest failed).
+
+    A pass above a failed rate is not counted: a server that fails at 3 req/s cannot promise 5.
+    """
+    capacity = 0.0
+    for r in sorted(rows, key=lambda r: r["rate_rps"]):
+        if not r["slo_pass"]:
+            break
+        capacity = r["rate_rps"]
+    return capacity
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--url", required=True)
@@ -110,13 +123,7 @@ def main() -> None:
         fails = 0 if row["slo_pass"] else fails + 1
         if fails >= 2:
             break
-    # Capacity: the highest rate at which this rate and every lower one met the SLOs. A pass above a
-    # failed rate is not counted: a server that fails at 3 req/s cannot promise 5.
-    capacity = 0.0
-    for r in rows:
-        if not r["slo_pass"]:
-            break
-        capacity = r["rate_rps"]
+    capacity = capacity_rps(rows)
     print(f"capacity (highest rate with it and all lower rates meeting the SLOs): {capacity} req/s")
     for name, data in (("summary.csv", rows), ("requests.csv", reqs)):
         with (out / name).open("w", newline="", encoding="utf-8") as f:
