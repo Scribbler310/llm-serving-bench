@@ -1193,9 +1193,9 @@ The first run stopped at the deploy step: on Windows `python3` is the Microsoft 
 - `.github/workflows/ci.yml`, on every push and pull request: job `test` (ruff, pytest) and then job `smoke` (installs kind v0.33.0, checking its SHA-256 against the release, then runs `tools/ci-smoke.sh`). These are the commands from 5.1 and 5.2.
 - `.github/workflows/release.yml`, on a tag `v*`: builds the gateway and load generator images and pushes them to the GitHub Container Registry with the workflow's own token. The GPU image is not published: it bundles AMD's ROCm libraries and needs a local llama.cpp tarball (3.1).
 
-Action versions are the ones already in use in the other repos (`actions/checkout@v4`, `actions/setup-python@v5`). Registry login uses plain `docker login`, with no third-party action.
+Action versions are the ones already in use in the other repos (`actions/checkout@v7`, `actions/setup-python@v7`; v4 and v5 drew a Node 20 deprecation warning on the first run). Registry login uses plain `docker login`, with no third-party action.
 
-**Verify.** Both files parse as YAML, and both kind download URLs answer 200. The workflows have not run on GitHub yet: this repo has no remote.
+**Verify.** Both files parse as YAML, and both kind download URLs answer 200. On GitHub (private repo, 2026-12-22) the first run failed on file permissions (T34); after the fix, `ci.yml` passes.
 
 
 ## Troubleshooting
@@ -1237,3 +1237,4 @@ Every problem hit so far, the symptom you would see, and the fix. Newest phase l
 | T31 | Error-ratio panel showed "No data" during clean runs, then a y axis up to 10000% | `errors / total` has no series when there are no errors; with the series flat at 0, Grafana's automatic y range ran to 10000% | Query `1 - ok / total`; fixed y range 0 to 5% (`axis=` in `tools/make_dashboard.py`) | 4.2 |
 | T32 | `tools/ci-smoke.sh` stopped at the deploy step with `Python was not found; run without arguments to install from the Microsoft Store` (exit 49) | On Windows, `python3` on PATH is the Store's placeholder, so `command -v python3` finds it | Pick the first interpreter that actually runs (`python3 -c ''`, then `python`) | 5.2 |
 | T33 | `git diff` warned `CRLF will be replaced by LF` for `.sh` and `.py` files edited by a Python script (Claude's mistake; caught before any script broke) | `Path.write_text` on Windows writes CRLF; bash fails on `\r` | Rewrote the files with LF; `make_dashboard.py` writes with `newline="\n"`; `.gitattributes` also pins `*.yml`, `*.json` and `*.toml` to LF | 5.1 |
+| T34 | First GitHub Actions run: smoke job failed with `tools/ci-smoke.sh: Permission denied` (exit 126) | Git on Windows recorded the shell scripts as mode 100644; Git Bash runs them anyway, Linux does not | `git update-index --chmod=+x tools/*.sh` | 5.3 |
