@@ -1,0 +1,16 @@
+{
+  "label": "native",
+  "url": "http://gateway-native:8000",
+  "slo": {
+    "ttft_p95_s": 1.0,
+    "latency_p95_s": 4.0,
+    "error_ratio": 0.01
+  },
+  "capacity_rps": 2.0,
+  "warmup_s": 10,
+  "window_s": 90,
+  "max_tokens": 128,
+  "seed": 0,
+  "time": "2026-12-22T03:55:24",
+  "capacity_rule": "highest rate with it and all lower rates meeting the SLOs"
+}

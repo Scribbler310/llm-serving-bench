@@ -129,7 +129,7 @@ Requirements: open license, a family readers recognize, an instruct model, small
 - **Phase 3 steps if approved:** 3.1 llama-server in a plain container on the GPU (`rocminfo`, then a short 1/8/16-user run compared with the native numbers); 3.2 kind cluster and a GPU pod with a readiness probe on `/health`; 3.3 the FastAPI gateway (API key, rate limit, request IDs, `/metrics`) as a Deployment in front of it; 3.4 the same load runs through the gateway, to measure what containers, the WSL GPU bridge and the gateway cost against native Windows.
 - **Outcome (2026-12-21):** option A worked on the first attempt. llama-server runs in a kind pod on the RX 9070 XT through `/dev/dxg` (GUIDE 3.1 and 3.2). One change from the proposal: the build image is ROCm 10.0 (8.22 GB), not 10.2, so the container matches the ROCm version of the native Windows build.
 
-## 2026-12-21 D3.2: Where llama-server runs in Phases 4 and 5 (PROPOSED)
+## 2026-12-21 D3.2: Where llama-server runs in Phases 4 and 5 (APPROVED 2026-12-21: option 3)
 
 - **Finding (GUIDE 3.4):** the WSL2 GPU path costs 15% of throughput at 1 user and 32% at 16 users against native Windows (716 vs 1,061 tok/s; p95 latency 3.3 vs 2.0 s). Kubernetes and the gateway add nothing measurable on top.
 - **Options:**
@@ -137,3 +137,21 @@ Requirements: open license, a family readers recognize, an instruct model, small
   2. **Native on Windows, cluster in front:** gateway, Prometheus and Grafana in the cluster; llama-server as a Windows process reached through a selector-less Service (`host.docker.internal`). Full speed, but the model server is outside Kubernetes and needs its own supervision.
   3. **Both, switchable:** the gateway's upstream is one setting, so Phase 4 can measure SLOs on both and report the gap.
 - **Recommendation:** 3. Keep the in-cluster server as the main deployment (it is the point of the project) and add the native upstream as a measured alternative, so the write-up can state the cost of running on Kubernetes under WSL2 with numbers rather than claim one setup is best.
+
+## 2026-12-21 D4.1: SLOs and how capacity is measured (decided at the start of Phase 4; open to change at the phase stop)
+
+- **SLOs** for the benchmark's workload (chat prompts, 128-token answers, streamed), measured at the client:
+  - time to first token, p95 at most **1.0 s** (the user sees the answer start within a second);
+  - end-to-end latency, p95 at most **4.0 s** (about 32 tokens/s per user, faster than reading speed);
+  - errors (non-200 or no content) under **1%**.
+- **Capacity** = the highest arrival rate (requests per second) at which all three SLOs hold for a 90-second window, and at every lower rate. Arrivals are open-loop (Poisson, fixed rate, independent of how fast the server answers), because closed-loop users slow down when the server does and hide overload. Rates step up until two rates in a row fail.
+- **Tool:** the repo's load generator, with a new open-loop driver (`bench/openloop.py --rates ...`). Not k6: k6 cannot read a streamed response chunk by chunk without the xk6-sse extension, so it cannot measure time to first token, which is the SLO users feel most.
+- **Upstreams compared (D3.2):** the GPU pod in the cluster, and the native Windows llama-server through a second gateway Deployment whose upstream is `host.docker.internal`. Docker Desktop forwards that name to Windows localhost, so the native server stays bound to 127.0.0.1. Only one server holds the GPU at a time.
+- **GPU metrics:** `rocm-smi` does not work under WSL, and the AMD device-metrics exporter needs `/dev/kfd`. Windows performance counters (`GPU Engine` utilization, `GPU Adapter Memory` dedicated usage) see the card whichever side uses it; a small exporter on Windows (`tools/gpu_exporter.py`, 127.0.0.1 only) serves them to Prometheus.
+- **Outcome (2026-12-21, GUIDE 4.4 and 4.5):** capacity is **1 req/s** on the GPU pod and **2 req/s** on the native server; 3 req/s native passes only on a freshly started server. Latency p95 is the SLO that breaks first on both. ROCm work appears on the Windows `Compute 0` engine counter (60 to 76% busy under load), not on `3D`. The capacity rule was tightened during the phase: a rate counts only if every lower rate also passed (GUIDE T28). The SLO values themselves are unchanged and open to review.
+
+## 2026-12-21 D4.2: llama-server flags for open-loop traffic (decided)
+
+- **Problem (GUIDE 4.5):** on a long-running server, per-request decode speed under open-loop traffic is about half the closed-loop figure, and native latency p95 at 3 req/s sits on the 4 s line.
+- **Tested:** `--no-cache-prompt` (no change beyond noise) and `--kv-unified` (15 to 30 s of queueing even at 2 req/s, as in Phase 1).
+- **Decision:** keep the default flags on both upstreams. Not tested, left for later: fewer slots than 16 (fewer sequences per step but less spread), and measuring GPU clocks during partial load.

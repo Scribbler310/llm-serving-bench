@@ -1,0 +1,3 @@
+label,rate_rps,achieved_rps,requests,errors,error_ratio,ttft_p50_s,ttft_p95_s,latency_p50_s,latency_p95_s,output_tps,slo_ttft,slo_latency,slo_errors,slo_pass
+native-kvunified,2.0,1.9222222222222223,173,0,0.0,14.575208875000499,21.44654476460055,16.281596294999872,23.149893040800634,246.04444444444445,False,False,True,False
+native-kvunified,3.0,2.9555555555555557,266,0,0.0,29.63419255200006,32.58636424175029,33.97497406750017,36.927345387000514,378.31111111111113,False,False,True,False

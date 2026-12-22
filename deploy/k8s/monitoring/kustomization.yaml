@@ -1,0 +1,12 @@
+# kubectl apply -k deploy/k8s/monitoring   (after: kubectl -n llm create secret generic grafana-admin --from-literal=password=...)
+namespace: llm
+resources: [monitoring.yaml]
+configMapGenerator:
+  - name: prometheus-config
+    files: [prometheus.yml]
+  - name: grafana-datasources
+    files: [datasources.yaml]
+  - name: grafana-providers
+    files: [providers.yaml]
+  - name: grafana-dashboards
+    files: [llm-serving.json]

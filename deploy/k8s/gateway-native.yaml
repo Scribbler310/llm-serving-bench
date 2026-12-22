@@ -1,0 +1,49 @@
+# Second upstream (DECISIONS D3.2): the native Windows llama-server, started with
+# tools/native-server.ps1 on 127.0.0.1:8090. Docker Desktop forwards host.docker.internal to
+# Windows localhost, so the server is never exposed beyond this machine.
+# Same gateway image and settings as deploy/k8s/gateway.yaml; only the upstream differs.
+apiVersion: v1
+kind: Service
+metadata: { name: llama-native, namespace: llm }
+spec:
+  type: ExternalName
+  externalName: host.docker.internal
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: gateway-native, namespace: llm, labels: { app: gateway-native } }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: gateway-native } }
+  template:
+    metadata:
+      labels: { app: gateway-native }
+      annotations: { prometheus.io/scrape: "true", prometheus.io/port: "8000", prometheus.io/path: /metrics }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 10001 }
+      containers:
+        - name: gateway
+          image: llm-gateway:0.2
+          imagePullPolicy: Never
+          env:
+            - { name: GATEWAY_UPSTREAM, value: "http://llama-native:8090" }
+            - name: GATEWAY_API_KEYS
+              valueFrom: { secretKeyRef: { name: gateway-keys, key: keys } }
+            - { name: GATEWAY_RATE_PER_MIN, value: "600" }
+            - { name: GATEWAY_BURST, value: "60" }
+          ports: [{ name: http, containerPort: 8000 }]
+          livenessProbe: { httpGet: { path: /metrics, port: http }, periodSeconds: 20 }
+          resources:
+            requests: { cpu: 250m, memory: 128Mi }
+            limits: { cpu: "2", memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: gateway-native, namespace: llm }
+spec:
+  selector: { app: gateway-native }
+  ports: [{ name: http, port: 8000, targetPort: http }]

@@ -1,0 +1,2 @@
+label,rate_rps,achieved_rps,requests,errors,error_ratio,ttft_p50_s,ttft_p95_s,latency_p50_s,latency_p95_s,output_tps,slo_ttft,slo_latency,slo_errors,slo_pass
+native-r3-b,3.0,2.988888888888889,269,0,0.0,0.061319239999647834,0.0957467419999375,3.458910901999843,4.148671336599546,382.5777777777778,True,False,True,False

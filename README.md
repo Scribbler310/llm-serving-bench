@@ -2,22 +2,25 @@
 
 Serving and benchmarking an open LLM on a consumer AMD GPU (Radeon RX 9070 XT, 16 GB, RDNA4 / gfx1201): speed and quality across quantization levels and concurrency, a local Kubernetes deployment behind a FastAPI gateway, Prometheus and Grafana monitoring with two SLOs, and CI/CD. No cloud, $0 budget.
 
-**Status:** Phases 1 to 3 done (llama.cpp baseline, quantization sweep, Kubernetes deployment with a gateway; vLLM deferred). Default serving quant: **Q4_K_M**. Phase 4 (Prometheus, Grafana, load ramps against SLOs) is next, after review. See [docs/DECISIONS.md](docs/DECISIONS.md).
+**Status:** Phases 1 to 4 done (llama.cpp baseline, quantization sweep, Kubernetes deployment with a gateway, Prometheus and Grafana monitoring with SLO capacity tests; vLLM deferred). Default serving quant: **Q4_K_M**. Phase 5 (CI/CD and write-up) is next, after review. See [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Architecture
 
-Built in Phase 3: the gateway, llama-server as a GPU pod in a kind cluster, and the in-cluster load generator. Prometheus, Grafana and the GPU exporter come in Phase 4.
+As built: the gateway, llama-server as a GPU pod in a kind cluster, the in-cluster load generator, Prometheus and Grafana. A second gateway can point at the native Windows llama-server instead of the pod (DECISIONS D3.2). The GPU exporter runs on Windows.
 
 ```mermaid
 flowchart LR
-    client[Client / bench harness / k6] -->|OpenAI API + API key| gw[FastAPI gateway<br/>rate limit, request IDs, /metrics]
-    gw --> ls[llama-server<br/>llama.cpp, GPU]
-    gw -. optional .-> vllm[vLLM on ROCm]
+    client[Client / load generator pod] -->|OpenAI API + API key| gw[FastAPI gateway<br/>rate limit, request IDs, /metrics]
+    gw --> ls[llama-server pod<br/>llama.cpp, ROCm via /dev/dxg]
+    client -.-> gwn[gateway-native]
+    gwn -.-> lsn[llama-server on Windows<br/>native ROCm]
     ls --> gpu[(RX 9070 XT<br/>16 GB)]
+    lsn --> gpu
     models[(Host model folder<br/>read-only mount)] --> ls
     prom[Prometheus] -->|scrape| gw
     prom -->|scrape| ls
-    prom -->|scrape| gexp[GPU metrics exporter]
+    prom -->|scrape| lsn
+    prom -->|scrape| gexp[GPU exporter on Windows<br/>performance counters]
     graf[Grafana] --> prom
 ```
 
@@ -97,9 +100,22 @@ llama-server runs in a kind pod on the GPU through WSL2's `/dev/dxg` bridge (AMD
 
 Total tok/s, 128-token answers, one fresh server per level, 0 errors. Kubernetes and the gateway cost nothing measurable; the whole loss is the WSL2 GPU path, which also shows without any server in llama-bench (prompt processing -34%, single-stream generation -10%). Details: [GUIDE Phase 3](docs/GUIDE.md#phase-3-kubernetes).
 
+### Capacity against SLOs, open-loop traffic (Phase 4)
+
+SLOs: time to first token p95 at most 1 s, end-to-end p95 at most 4 s, errors under 1%. Requests arrive at a fixed average rate (Poisson), whatever the server does; capacity is the highest rate at which it and every lower rate meet all three.
+
+| Upstream (through the gateway) | Capacity | At 1 req/s: latency p95 | At 2 req/s: latency p95 | First SLO to break |
+|---|---:|---:|---:|---|
+| GPU pod in kind (WSL2) | 1 req/s | 1.82 s | 4.63 s | latency p95 |
+| Native Windows llama-server | 2 req/s | 1.39 s | 2.90 s | latency p95 (3 req/s passes only on a fresh server) |
+
+0 errors in every step. Two llama-server flags were tested against the slowdown under open-loop traffic: `--no-cache-prompt` changed nothing, `--kv-unified` caused 15 to 30 s of queueing. Details, the 3 req/s reruns and the dashboard: [GUIDE Phase 4](docs/GUIDE.md#phase-4-observability-and-load).
+
+![Grafana dashboard during the Phase 4 runs](docs/img/grafana-phase4.png)
+
 ## Reproduce
 
-Everything, step by step, including the commands that failed: [docs/GUIDE.md](docs/GUIDE.md). What the machine has: [docs/inventory.md](docs/inventory.md). The deployment: `deploy/` (image definitions and Kubernetes manifests), started as in GUIDE 3.1 to 3.3.
+Everything, step by step, including the commands that failed: [docs/GUIDE.md](docs/GUIDE.md). What the machine has: [docs/inventory.md](docs/inventory.md). The deployment: `deploy/` (image definitions, Kubernetes manifests, monitoring), started as in GUIDE 3.1 to 3.3 and 4.1 to 4.3.
 
 ## Sources
 

@@ -1,3 +1,4 @@
 *
 !bench/loadgen.py
+!bench/openloop.py
 !bench/prompts/v1.jsonl

@@ -1,0 +1,37 @@
+# Prometheus config. Scrapes every 5 s: the load tests run for minutes, not hours.
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+scrape_configs:
+  # Pods in namespace llm that opt in with annotations (llama-server, both gateways).
+  - job_name: llm-pods
+    kubernetes_sd_configs:
+      - role: pod
+        namespaces: { names: [llm] }
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+        regex: "true"
+        action: keep
+      - source_labels: [__meta_kubernetes_pod_phase]
+        regex: Running
+        action: keep
+      - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
+        regex: ([^:]+)(?::\d+)?;(\d+)
+        replacement: $1:$2
+        target_label: __address__
+      - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+        regex: (.+)
+        target_label: __metrics_path__
+      - source_labels: [__meta_kubernetes_pod_label_app]
+        target_label: app
+      - source_labels: [__meta_kubernetes_pod_name]
+        target_label: pod
+  # Windows side, through Docker Desktop's host.docker.internal (both bound to 127.0.0.1 on Windows).
+  - job_name: gpu
+    static_configs:
+      - targets: ["host.docker.internal:9835"]
+        labels: { app: gpu-exporter }
+  - job_name: llama-native
+    static_configs:
+      - targets: ["host.docker.internal:8090"]
+        labels: { app: llama-native }
