@@ -152,3 +152,7 @@ Checked 2026-12-18:
 - [Community gfx1201 vLLM image notes](https://hub.docker.com/r/stilldeadcode/vllm-radiance) (no flash-attention kernels for gfx1201)
 - [Qwen/Qwen3-4B-Instruct-2507](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507) and [Qwen/Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B)
 - [rocmate gfx1201 notes](https://t0nd3.github.io/rocmate/gfx1201/)
+
+## License
+
+The code is MIT licensed ([LICENSE](LICENSE)). llama.cpp, ROCm and the model weights are not part of this repository and keep their own licenses.
