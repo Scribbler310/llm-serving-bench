@@ -37,3 +37,6 @@ Thumbs.db
 
 # Downloaded evaluation data
 data/
+
+# Downloaded CLI tools (kind)
+tools/bin/

@@ -1,0 +1,4 @@
+# The build context is the repo root, which holds tens of GB of models: send only what the image needs.
+*
+!vendor/llama.cpp-b13468-src.tar.gz
+!vendor/rocdxg/rocdxg-roct_1.2.2_amd64.deb

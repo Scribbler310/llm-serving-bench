@@ -1,0 +1,21 @@
+# One-node kind cluster on Docker Desktop (WSL2 backend).
+# kind nodes are privileged containers, so the node already sees /dev/dxg (the WSL GPU bridge).
+# Mounts give the node the WSL driver libraries and the model folder (read-only).
+# Create (repo root): tools/bin/kind.exe create cluster --config deploy/k8s/kind-config.yaml
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: llm
+nodes:
+  - role: control-plane
+    extraMounts:
+      - hostPath: /usr/lib/wsl
+        containerPath: /usr/lib/wsl
+        readOnly: true
+      - hostPath: C:\Users\badit\projects\llm-serving-bench\models\gguf
+        containerPath: /models
+        readOnly: true
+    extraPortMappings:
+      # The gateway's NodePort, reachable from Windows at http://127.0.0.1:8000
+      - containerPort: 30800
+        hostPort: 8000
+        listenAddress: 127.0.0.1

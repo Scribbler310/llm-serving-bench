@@ -2,9 +2,11 @@
 
 Serving and benchmarking an open LLM on a consumer AMD GPU (Radeon RX 9070 XT, 16 GB, RDNA4 / gfx1201): speed and quality across quantization levels and concurrency, a local Kubernetes deployment behind a FastAPI gateway, Prometheus and Grafana monitoring with two SLOs, and CI/CD. No cloud, $0 budget.
 
-**Status:** Phases 1 and 2 done (llama.cpp baseline and quantization sweep; vLLM deferred). Default serving quant: **Q4_K_M**. **Paused 2026-12-19** after Phase 2; Phase 3 (Kubernetes) is next when work resumes. See [docs/DECISIONS.md](docs/DECISIONS.md).
+**Status:** Phases 1 to 3 done (llama.cpp baseline, quantization sweep, Kubernetes deployment with a gateway; vLLM deferred). Default serving quant: **Q4_K_M**. Phase 4 (Prometheus, Grafana, load ramps against SLOs) is next, after review. See [docs/DECISIONS.md](docs/DECISIONS.md).
 
-## Planned architecture
+## Architecture
+
+Built in Phase 3: the gateway, llama-server as a GPU pod in a kind cluster, and the in-cluster load generator. Prometheus, Grafana and the GPU exporter come in Phase 4.
 
 ```mermaid
 flowchart LR
@@ -82,9 +84,22 @@ Findings:
 
 Total tok/s, same harness. The 9B is 2.2x larger but only about 1.7x slower, and needs less memory while serving: its hybrid attention keeps a full KV cache in only some layers ([GUIDE step 2.6](docs/GUIDE.md#26-a-realistic-size-data-point-qwen35-9b)).
 
+### Kubernetes: what the container, the cluster and the gateway cost (Phase 3)
+
+llama-server runs in a kind pod on the GPU through WSL2's `/dev/dxg` bridge (AMD librocdxg, no device plugin), behind a FastAPI gateway with API keys, per-key rate limits, request IDs and Prometheus metrics.
+
+| Setup (Q4_K_M) | 1 user | 4 users | 8 users | 16 users | 16 users: p95 latency |
+|---|---:|---:|---:|---:|---:|
+| Native Windows (Phase 2) | 156 | 439 | 729 | 1,061 | 2.03 s |
+| Docker container, /dev/dxg | 132 (-15%) | 328 (-25%) | 504 (-31%) | 716 (-32%) | 3.34 s |
+| kind pod, direct | 132 (-15%) | 327 (-25%) | 516 (-29%) | 710 (-33%) | 3.32 s |
+| kind pod, through gateway | 133 (-14%) | 329 (-25%) | 514 (-30%) | 720 (-32%) | 3.25 s |
+
+Total tok/s, 128-token answers, one fresh server per level, 0 errors. Kubernetes and the gateway cost nothing measurable; the whole loss is the WSL2 GPU path, which also shows without any server in llama-bench (prompt processing -34%, single-stream generation -10%). Details: [GUIDE Phase 3](docs/GUIDE.md#phase-3-kubernetes).
+
 ## Reproduce
 
-Everything, step by step, including the commands that failed: [docs/GUIDE.md](docs/GUIDE.md). What the machine has: [docs/inventory.md](docs/inventory.md).
+Everything, step by step, including the commands that failed: [docs/GUIDE.md](docs/GUIDE.md). What the machine has: [docs/inventory.md](docs/inventory.md). The deployment: `deploy/` (image definitions and Kubernetes manifests), started as in GUIDE 3.1 to 3.3.
 
 ## Sources
 

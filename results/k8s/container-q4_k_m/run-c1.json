@@ -1,0 +1,23 @@
+{
+  "label": "container-q4_k_m",
+  "time_utc": "2026-12-22T03:12:45+00:00",
+  "git_sha": "2fe1272",
+  "url": "http://127.0.0.1:8081",
+  "prompt_set": "v1.jsonl",
+  "max_tokens": 128,
+  "ignore_eos": true,
+  "temperature": 0,
+  "warmup": 2,
+  "requests_per_user": 4,
+  "server_flags": "docker run --device /dev/dxg -v libdxcore.so -v models:/models:ro llama-server-rocm:b13468 -m /models/qwen3-4b-instruct-2507-Q4_K_M.gguf -ngl 99 -fa on -c 32768 -np 16 --metrics --host 0.0.0.0 --port 8080",
+  "server_props": {
+    "total_slots": 16,
+    "model_path": "/models/qwen3-4b-instruct-2507-Q4_K_M.gguf",
+    "build_info": "b0-unknown",
+    "n_ctx": 2048
+  },
+  "client": {
+    "python": "3.11.9",
+    "httpx": "0.29.0"
+  }
+}

@@ -113,7 +113,7 @@ Requirements: open license, a family readers recognize, an instruct model, small
   - Q3_K_M is the only level with a clear quality loss (+17% perplexity, -2.9 points GSM8K), and it is slower than Q4_K_M at 8 and 16 users.
 - **Revisit if:** a task needs long prompts (re-check prompt throughput), or vLLM comes back (it uses different formats, such as AWQ or GPTQ, not GGUF).
 
-## 2026-12-21 D3.1: How the GPU gets into Kubernetes (PROPOSED)
+## 2026-12-21 D3.1: How the GPU gets into Kubernetes (APPROVED 2026-12-21, done)
 
 - **Found (probe, 2026-12-21):** Docker Desktop's WSL2 VM passes `/dev/dxg` into containers, including privileged ones, and `/usr/lib/wsl/lib` holds `libdxcore.so`. kind nodes are privileged containers, so a pod could reach the GPU through the same path, with no Ubuntu distro installed and no change to Windows.
 - **Options:**
@@ -127,3 +127,13 @@ Requirements: open license, a family readers recognize, an instruct model, small
 - **Recommendation:** A, timeboxed: if the pod cannot run llama-server on the GPU after two documented attempts, fall back to B and record the blocker. Everything in A is removable with `kind delete cluster` and `docker rmi`.
 - **Downloads and installs for A (all need approval):** the ROCm dev image above (build stage only; the runtime image keeps only the libraries llama-server needs); the librocdxg 1.2.2 packages from ROCm/librocdxg (small); the kind v0.33.0 binary into `tools/bin/` (gitignored, about 10 MB) and its node image. kubectl 1.36.1 is already installed. Nothing is installed on Windows or in a WSL distro.
 - **Phase 3 steps if approved:** 3.1 llama-server in a plain container on the GPU (`rocminfo`, then a short 1/8/16-user run compared with the native numbers); 3.2 kind cluster and a GPU pod with a readiness probe on `/health`; 3.3 the FastAPI gateway (API key, rate limit, request IDs, `/metrics`) as a Deployment in front of it; 3.4 the same load runs through the gateway, to measure what containers, the WSL GPU bridge and the gateway cost against native Windows.
+- **Outcome (2026-12-21):** option A worked on the first attempt. llama-server runs in a kind pod on the RX 9070 XT through `/dev/dxg` (GUIDE 3.1 and 3.2). One change from the proposal: the build image is ROCm 10.0 (8.22 GB), not 10.2, so the container matches the ROCm version of the native Windows build.
+
+## 2026-12-21 D3.2: Where llama-server runs in Phases 4 and 5 (PROPOSED)
+
+- **Finding (GUIDE 3.4):** the WSL2 GPU path costs 15% of throughput at 1 user and 32% at 16 users against native Windows (716 vs 1,061 tok/s; p95 latency 3.3 vs 2.0 s). Kubernetes and the gateway add nothing measurable on top.
+- **Options:**
+  1. **In the cluster** (as built): one deployment, probes and restarts by Kubernetes, the GPU server visible to Prometheus as a pod. Costs a third of peak throughput on this machine.
+  2. **Native on Windows, cluster in front:** gateway, Prometheus and Grafana in the cluster; llama-server as a Windows process reached through a selector-less Service (`host.docker.internal`). Full speed, but the model server is outside Kubernetes and needs its own supervision.
+  3. **Both, switchable:** the gateway's upstream is one setting, so Phase 4 can measure SLOs on both and report the gap.
+- **Recommendation:** 3. Keep the in-cluster server as the main deployment (it is the point of the project) and add the native upstream as a measured alternative, so the write-up can state the cost of running on Kubernetes under WSL2 with numbers rather than claim one setup is best.

@@ -1,0 +1,81 @@
+# llama-server on the GPU. There is no device plugin for the WSL /dev/dxg bridge (AMD's plugin
+# needs /dev/kfd and /dev/dri), so the pod mounts the device and the WSL libraries itself and
+# runs privileged. One replica: one GPU.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: llm
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llama-server
+  namespace: llm
+  labels: { app: llama-server }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }   # never two servers on one 16 GB GPU
+  selector:
+    matchLabels: { app: llama-server }
+  template:
+    metadata:
+      labels: { app: llama-server }
+    spec:
+      containers:
+        - name: llama-server
+          image: llama-server-rocm:b13468
+          imagePullPolicy: Never   # loaded into kind with `kind load docker-image`
+          args:
+            - -m
+            - /models/qwen3-4b-instruct-2507-Q4_K_M.gguf
+            - -ngl
+            - "99"
+            - -fa
+            - "on"
+            - -c
+            - "32768"
+            - -np
+            - "16"
+            - --metrics
+            - --host
+            - 0.0.0.0
+            - --port
+            - "8080"
+          ports:
+            - { name: http, containerPort: 8080 }
+          securityContext:
+            privileged: true
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 5
+            failureThreshold: 3
+          startupProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 5
+            failureThreshold: 60   # up to 5 minutes to load the model
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 20
+            failureThreshold: 3
+          volumeMounts:
+            - { name: dxg, mountPath: /dev/dxg }
+            - { name: libdxcore, mountPath: /usr/lib/libdxcore.so, readOnly: true }
+            - { name: models, mountPath: /models, readOnly: true }
+      volumes:
+        - name: dxg
+          hostPath: { path: /dev/dxg, type: CharDevice }
+        - name: libdxcore
+          hostPath: { path: /usr/lib/wsl/lib/libdxcore.so, type: File }
+        - name: models
+          hostPath: { path: /models, type: Directory }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: llama-server
+  namespace: llm
+  labels: { app: llama-server }
+spec:
+  selector: { app: llama-server }
+  ports:
+    - { name: http, port: 8080, targetPort: http }

@@ -26,7 +26,11 @@ A lab notebook. Every step lists what was done and why, the exact commands (fail
   - [2.4 Speed of every quant: llama-bench and 1 to 16 users](#24-speed-of-every-quant-llama-bench-and-1-to-16-users)
   - [2.5 The trade-off, and the default quant](#25-the-trade-off-and-the-default-quant)
   - [2.6 A realistic-size data point: Qwen3.5 9B](#26-a-realistic-size-data-point-qwen35-9b)
-- Phase 3: Kubernetes (not started)
+- [Phase 3: Kubernetes](#phase-3-kubernetes)
+  - [3.1 llama-server in a container, on the GPU through /dev/dxg](#31-llama-server-in-a-container-on-the-gpu-through-devdxg)
+  - [3.2 A kind cluster with a GPU pod](#32-a-kind-cluster-with-a-gpu-pod)
+  - [3.3 The gateway](#33-the-gateway)
+  - [3.4 What Kubernetes and the gateway cost](#34-what-kubernetes-and-the-gateway-cost)
 - Phase 4: Observability and load (not started)
 - Phase 5: CI/CD and write-up (not started)
 - [Troubleshooting](#troubleshooting)
@@ -821,7 +825,156 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/run-baseline.ps1 -
 
 Work stopped at the end of Phase 2 at the user's request, to start another project. Nothing is half done: every step above is complete and committed, and no server is left running.
 
-To resume: start a session in this folder, read this guide and docs/DECISIONS.md, and begin Phase 3 (Kubernetes). Phase 3 needs WSL2 and a cluster installed, so it starts by showing the install commands for approval.
+Resumed 2026-12-21 with Phase 3 (below), after the downloads in DECISIONS D3.1 were approved.
+
+## Phase 3: Kubernetes
+
+**Goal:** run llama-server on the GPU as a Kubernetes workload, put an authenticated gateway in front of it, and measure what each layer costs against the native Windows numbers from Phase 2. Approach and alternatives: DECISIONS D3.1.
+
+### 3.1 llama-server in a container, on the GPU through /dev/dxg
+
+**What and why.** Under WSL2 the GPU is not a Linux `amdgpu` device (`/dev/kfd`, `/dev/dri`); it is the paravirtual `/dev/dxg`, which AMD's ROCDXG library (librocdxg) bridges to ROCm. Before building anything, a 4 MB Alpine container checked that Docker Desktop's WSL2 VM passes `/dev/dxg` and `/usr/lib/wsl/lib/libdxcore.so` into containers, privileged ones included. It does, so no Ubuntu distro and no host ROCm install are needed.
+
+**Commands** (Git Bash, repo root):
+
+```bash
+# Probe (no install): does a container see the WSL GPU bridge?
+MSYS_NO_PATHCONV=1 docker run --rm --device /dev/dxg -v /usr/lib/wsl:/usr/lib/wsl:ro alpine \
+  sh -c 'ls -l /dev/dxg; ls /usr/lib/wsl/lib'
+#   crw-rw-rw- 1 root root 10, 258 /dev/dxg ... libd3d12.so libd3d12core.so libdxcore.so
+
+# ROCm 10.0 dev image (8.22 GB compressed, 29.1 GB unpacked). 10.0 rather than 10.2 so the
+# container uses the same ROCm version as the native Windows build (DECISIONS D3.1 said 10.2).
+docker pull rocm/dev-ubuntu-24.04:10.0.0-full
+
+# librocdxg 1.2.2 from github.com/ROCm/librocdxg releases; SHA-256 matched the release page
+curl -sSLO https://github.com/ROCm/librocdxg/releases/download/v1.2.2/rocdxg-roct_1.2.2_amd64.deb   # into vendor/rocdxg/
+
+# ROCm sees the card from inside a container:
+MSYS_NO_PATHCONV=1 docker run --rm --device /dev/dxg -v /usr/lib/wsl/lib/libdxcore.so:/usr/lib/libdxcore.so:ro \
+  -v "$(pwd -W)/vendor/rocdxg:/debs:ro" rocm/dev-ubuntu-24.04:10.0.0-full \
+  bash -c 'dpkg -i /debs/rocdxg-roct_1.2.2_amd64.deb >/dev/null && rocminfo | grep -E "Marketing Name|gfx"'
+#   Name: gfx1201   Marketing Name: AMD Radeon RX 9070 XT
+
+# Build llama.cpp b13468 (the release every benchmark used, from vendor/) for gfx1201 only
+docker build -f deploy/llama-server/Dockerfile -t llama-server-rocm:b13468 .
+```
+
+`deploy/llama-server/Dockerfile` has three stages: `build` compiles llama-server and llama-bench with `-DGGML_HIP=ON -DAMDGPU_TARGETS=gfx1201`; `collect` copies only the ROCm libraries that `ldd` says llama-server links against, plus the gfx1201 kernels of rocBLAS and hipBLASLt and librocdxg; `runtime` is plain Ubuntu 24.04 with those files. The runtime image is **1.29 GB instead of 29.9 GB**, which matters because kind copies every image into its node. First build: about 2 minutes of compiling; the first runtime build failed on a `cp` of a kernel folder (T17).
+
+```bash
+# Run it like llama-server on Windows, port 8081, model folder read-only
+MSYS_NO_PATHCONV=1 docker run -d --name llama-test --device /dev/dxg \
+  -v /usr/lib/wsl/lib/libdxcore.so:/usr/lib/libdxcore.so:ro -v "$(pwd -W)/models/gguf:/models:ro" \
+  -p 127.0.0.1:8081:8080 llama-server-rocm:b13468 -m /models/qwen3-4b-instruct-2507-Q4_K_M.gguf \
+  -ngl 99 -fa on -c 32768 -np 16 --metrics --host 0.0.0.0 --port 8080 -lv 4
+docker logs llama-test 2>&1 | grep -E "using device|offloaded|KV buffer"
+#   using device ROCm0 (AMD Radeon RX 9070 XT) (0000:04:00.0) - 13539 MiB free
+#   load_tensors: offloaded 37/37 layers to GPU
+#   llama_kv_cache: ROCm0 KV buffer size = 4608.00 MiB
+
+tools/run-container-baseline.sh            # 1/4/8/16 users, one fresh container per level (D1.3)
+MSYS_NO_PATHCONV=1 docker run --rm --device /dev/dxg -v /usr/lib/wsl/lib/libdxcore.so:/usr/lib/libdxcore.so:ro \
+  -v "$(pwd -W)/models/gguf:/models:ro" --entrypoint /opt/llama/llama-bench llama-server-rocm:b13468 \
+  -m /models/qwen3-4b-instruct-2507-Q4_K_M.gguf -ngl 99 -fa 1 -p 512 -n 128 -r 5
+```
+
+**Result: the WSL GPU path costs about a third of the throughput under load.**
+
+| Q4_K_M | Native Windows | Container (/dev/dxg) | Change |
+|---|---:|---:|---:|
+| llama-bench pp512 (prompt), tok/s | 7,554 | 4,965 ± 348 | -34% |
+| llama-bench tg128 (one stream), tok/s | 167.8 | 151.5 ± 0.4 | -10% |
+| Server, 1 user, total tok/s | 156 | 132 | -15% |
+| Server, 16 users, total tok/s | 1,061 | 716 | -32% |
+
+The loss is in the GPU path, not in the HTTP server: llama-bench, which has no server, shows it too. It is largest where the GPU does big batched matrix work (prompt processing, many users) and smallest for one token stream. Switching rocBLAS to or from hipBLASLt (`ROCBLAS_USE_HIPBLASLT=0` or `1`) changed nothing beyond noise (5,032 and 4,790 pp512), as expected: llama.cpp runs Q4_K_M matrix products mostly in its own quantized kernels, not in rocBLAS. The prompt-processing spread is also far wider in the container (±348 against a tight native run), which points at the paravirtualized submission path. The exact cause was not isolated within the timebox; the native Windows release may also have been built with different options (its build flags are not in the source tarball).
+
+**Verify.** `rocminfo` lists gfx1201; the server log shows `ROCm0 (AMD Radeon RX 9070 XT)` and `offloaded 37/37 layers to GPU`; a chat request answers at about 138 tok/s.
+
+**Concepts.**
+
+- **/dev/dxg and ROCDXG:** WSL2 exposes the Windows GPU driver to Linux through one paravirtual device. ROCm normally talks to `/dev/kfd`; librocdxg translates those calls to `/dev/dxg`, and Microsoft's `libdxcore.so` (from the Windows driver, mounted from `/usr/lib/wsl/lib`) carries them to Windows. From ROCm 7.13 the runtime looks for the bridge on its own, so `HSA_ENABLE_DXG_DETECTION=1` is not needed with ROCm 10.0.
+- **Multi-stage image:** build tools and the full ROCm SDK stay in earlier stages; only the files the program loads are copied into the final image.
+
+### 3.2 A kind cluster with a GPU pod
+
+**What and why.** kind runs a Kubernetes node as a Docker container. Its nodes are privileged, so the node sees `/dev/dxg` the same way the probe container did. There is no device plugin for `/dev/dxg` (AMD's plugin needs `/dev/kfd` and `/dev/dri`), so the pod mounts the device and `libdxcore.so` as hostPath volumes and runs privileged.
+
+**Commands** (Git Bash, repo root; kind v0.33.0 in `tools/bin/`, SHA-256 matched the release):
+
+```bash
+tools/bin/kind.exe create cluster --config deploy/k8s/kind-config.yaml   # node "llm-control-plane"
+docker exec llm-control-plane sh -c 'ls -l /dev/dxg; ls /usr/lib/wsl/lib/libdxcore.so; ls /models'
+tools/bin/kind.exe load docker-image llama-server-rocm:b13468 llm-gateway:0.2 llm-loadgen:0.1 --name llm
+kubectl apply -f deploy/k8s/llama-server.yaml
+kubectl -n llm wait --for=condition=available deploy/llama-server --timeout=300s
+```
+
+`deploy/k8s/kind-config.yaml` mounts `/usr/lib/wsl` and the model folder (read-only) into the node and maps the gateway's NodePort 30800 to `127.0.0.1:8000` on Windows. `deploy/k8s/llama-server.yaml` runs one replica with the Phase 2 flags (Q4_K_M, 16 slots of 2,048 tokens, `--metrics`), a startup probe that allows 5 minutes for model loading, readiness and liveness probes on `/health`, and the `Recreate` strategy so two servers never share the 16 GB card during an update.
+
+**Verify.** The pod becomes Ready (its `/health` probe passes only once the model is loaded on the GPU), and a request through the gateway (3.3) is answered at GPU speed (prompt 418 tok/s, decode 120 tok/s for a 2-token reply).
+
+**Concepts.**
+
+- **Probes:** the startup probe holds off the other probes while the model loads; readiness decides whether the Service sends traffic; liveness restarts a hung server.
+- **hostPath with type `CharDevice`:** mounts a device node from the node into the pod; Kubernetes checks the type before starting the pod.
+
+### 3.3 The gateway
+
+**What and why.** llama-server has no per-client keys, rate limits or request IDs, and its metrics do not describe what clients see. `deploy/gateway/app.py` is a small FastAPI service in front of it: API keys (`Authorization: Bearer`, from the Secret `gateway-keys`), a per-key token bucket (600 requests a minute, burst 60, then 429 with `Retry-After`), request IDs (kept from `X-Request-ID` or created, sent upstream and back), streaming passthrough, Prometheus metrics (`gateway_requests_total`, `gateway_request_seconds`, `gateway_ttft_seconds`, `gateway_output_tokens_total`, `gateway_inflight_requests`, `gateway_rate_limited_total`) and a JSON access log without prompt or answer text. Two replicas, non-root, read-only root file system, all capabilities dropped.
+
+**Commands:**
+
+```bash
+py -3.12 -m venv .venv-gateway && .venv-gateway/Scripts/python.exe -m pip install fastapi "uvicorn[standard]" httpx prometheus-client pytest
+(cd deploy/gateway && ../../.venv-gateway/Scripts/python.exe -m pytest -q)     # 6 passed, fake upstream, no GPU
+docker build -t llm-gateway:0.2 deploy/gateway
+python -c "import secrets;print(secrets.token_urlsafe(32))" > secrets/gateway-key.txt   # gitignored
+kubectl -n llm create secret generic gateway-keys --from-literal=keys="$(cat secrets/gateway-key.txt)"
+kubectl apply -f deploy/k8s/gateway.yaml
+K=$(cat secrets/gateway-key.txt)
+curl -s -o /dev/null -w '%{http_code}\n' localhost:8000/v1/models                          # 401
+curl -s localhost:8000/health                                                              # {"gateway":"ok","upstream":"ok"}
+curl -s -D - localhost:8000/v1/chat/completions -H "Authorization: Bearer $K" -H 'X-Request-ID: phase3-smoke' \
+  -H 'content-type: application/json' -d '{"messages":[{"role":"user","content":"Name one planet."}],"max_tokens":20}'
+kubectl -n llm logs -l app=gateway --tail=1
+#   {"rid": "phase3-smoke", "route": "/v1/chat/completions", "status": 200, "s": 0.0394, "tokens": 2}
+```
+
+The first version pinned package versions written from memory; they were replaced with the versions pip actually installed (T22). Two test failures came from the test setup, not the gateway (T20, T21).
+
+**Concepts.**
+
+- **Token bucket:** each key earns tokens at a fixed rate up to a cap; a request spends one. Short bursts pass, sustained overload gets 429.
+- **Secret as environment variable:** the key never appears in a manifest or in git; `kubectl create secret` puts it in the cluster, and the Deployment reads it with `secretKeyRef`.
+
+### 3.4 What Kubernetes and the gateway cost
+
+**What and why.** The same 1/4/8/16-user runs, from inside the cluster so no port-forward sits in the path: the load generator runs as a pod (`deploy/loadgen/Dockerfile`), once against `llama-server:8080` and once against `gateway:8000` with the key from the Secret. llama-server is restarted before every level (D1.3).
+
+```bash
+docker build -f deploy/loadgen/Dockerfile -t llm-loadgen:0.1 .
+tools/run-k8s-baseline.sh
+python tools/k8s_report.py > results/k8s/table.md
+```
+
+**Result** (`results/k8s/table.md`):
+
+| Setup | 1 user | 4 users | 8 users | 16 users | 16 users: p95 latency |
+|---|---:|---:|---:|---:|---:|
+| Native Windows (Phase 2) | 156 | 439 | 729 | 1,061 | 2.03 s |
+| Docker container, /dev/dxg | 132 (-15%) | 328 (-25%) | 504 (-31%) | 716 (-32%) | 3.34 s |
+| kind pod, direct | 132 (-15%) | 327 (-25%) | 516 (-29%) | 710 (-33%) | 3.32 s |
+| kind pod, through gateway | 133 (-14%) | 329 (-25%) | 514 (-30%) | 720 (-32%) | 3.25 s |
+
+Total tok/s for 128-token answers; 0 errors in every run.
+
+- **Kubernetes and the gateway cost nothing measurable.** The pod matches the plain container, and the gateway path matches the direct path, within run-to-run noise at every level.
+- **All of the loss is the WSL2 GPU path** (3.1). Serving through Kubernetes on this machine means trading about a third of the 16-user throughput, and about 1.3 s of p95 latency, for orchestration.
+
+**Verify.** Each level's log in `results/k8s/<label>/` shows `err=0`; the summary rows match the printed lines.
+
 
 ## Troubleshooting
 
@@ -845,3 +998,12 @@ Every problem hit so far, the symptom you would see, and the fix. Newest phase l
 | T14 | `sed: unknown option to s` while editing docs | The replacement text contained the character used as the `s` command delimiter | Use a delimiter that is not in the text, or an editor | 2.3 |
 | T15 | Python `json.load` fails with `Expecting value: line 1 column 1` on llama-bench output | PowerShell 5.1 `Out-File -Encoding utf8` writes a byte-order mark | Read with `encoding="utf-8-sig"` | 2.4 |
 | T16 | Load test against Qwen3.5: every request fails with `no content received`, yet the server log shows 128 tokens generated | Thinking models stream their output as `delta.reasoning_content`, and the load generator only counted `delta.content` | Count both (`bench/loadgen.py`). Earlier results are unaffected: Qwen3-4B-Instruct-2507 does not think | 2.6 |
+| T17 | Runtime image build: `cp: -r not specified; omitting directory '/opt/rocm/lib/hipblaslt/library/gfx1201'` | hipBLASLt keeps its per-GPU kernels in a folder, rocBLAS in files | `cp -rL` for both kernel globs | 3.1 |
+| T18 | The ROCm dev image is 29.1 GB unpacked; copying it into a kind node would take that much again | The `-full` image is the whole SDK | Multi-stage build: copy only the libraries llama-server links against (found with `ldd`) and the gfx1201 kernels; runtime image 1.29 GB | 3.1 |
+| T19 | `ldd libggml-hip.so` in the dev image: `libhipblas.so.3 => not found` | `/opt/rocm/lib` is not on the dynamic linker's search path in that image (cmake found the libraries by absolute path) | Run `ldd` with `LD_LIBRARY_PATH=.:/opt/rocm/lib`; the runtime image sets `LD_LIBRARY_PATH=/opt/llama:/opt/rocm/lib` | 3.1 |
+| T20 | Gateway tests: `prometheus_client ... Duplicated timeseries` | The tests reloaded the module to change settings, which registers the metrics a second time | Settings are read inside `create_app()`; metrics stay module-level; tests compare metric deltas | 3.3 |
+| T21 | Streaming test: `httpx.StreamConsumed` | A fake `httpx.Response(content=...)` counts as already read, so streaming it again fails | The fake upstream returns `stream=httpx.ByteStream(...)`; real upstreams were never affected | 3.3 |
+| T22 | `requirements.txt` pinned versions that were never checked (Claude's mistake: written from memory) | Pins should come from a real install | Installed into `.venv-gateway`, pinned what `pip freeze` reported (fastapi 0.168.4, uvicorn 0.58.0, httpx 0.29.0, prometheus-client 0.27.0) | 3.3 |
+| T23 | Gateway pod logs flooded with `HTTP Request: GET http://llama-server:8080/health` | httpx logs every call at INFO, including the readiness probe's upstream check | `logging.getLogger("httpx").setLevel(logging.WARNING)`; the JSON access log covers requests | 3.3 |
+| T24 | `results/k8s/k8s-*/summary.csv` had no header row | In `cmd | { [ -f f ] ... } >> f`, the shell creates `f` for `>>` before the test runs, so the "first level keeps the header" check always saw a file (Claude's mistake) | Test before the pipeline (`tools/run-k8s-baseline.sh`); both files rebuilt from the per-level logs | 3.4 |
+| T25 | `ar: command not found` when listing the librocdxg package on Windows | Git for Windows has no binutils | Inspected the package inside the ROCm container with `dpkg -L` | 3.1 |
