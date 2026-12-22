@@ -1,0 +1,6 @@
+# Scripts and container/Kubernetes files must keep LF endings (bash and Dockerfile line continuations break on CRLF)
+*.sh text eol=lf
+Dockerfile* text eol=lf
+*.dockerignore text eol=lf
+*.yaml text eol=lf
+*.py text eol=lf
