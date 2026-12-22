@@ -112,3 +112,18 @@ Requirements: open license, a family readers recognize, an instruct model, small
   - Q8_0 is indistinguishable from BF16 on quality, but 16% slower than Q4_K_M at 16 users and 1.7 GB larger.
   - Q3_K_M is the only level with a clear quality loss (+17% perplexity, -2.9 points GSM8K), and it is slower than Q4_K_M at 8 and 16 users.
 - **Revisit if:** a task needs long prompts (re-check prompt throughput), or vLLM comes back (it uses different formats, such as AWQ or GPTQ, not GGUF).
+
+## 2026-12-21 D3.1: How the GPU gets into Kubernetes (PROPOSED)
+
+- **Found (probe, 2026-12-21):** Docker Desktop's WSL2 VM passes `/dev/dxg` into containers, including privileged ones, and `/usr/lib/wsl/lib` holds `libdxcore.so`. kind nodes are privileged containers, so a pod could reach the GPU through the same path, with no Ubuntu distro installed and no change to Windows.
+- **Options:**
+
+| Option | What runs where | Cost and risk |
+|---|---|---|
+| A. GPU in the cluster through `/dev/dxg` | kind cluster on Docker Desktop; llama-server (ROCm, gfx1201) in a pod that mounts `/dev/dxg`, `/usr/lib/wsl/lib` and librocdxg | Needs a ROCm image: build our own from `rocm/dev-ubuntu-24.04:10.2.0-full` (9.46 GB compressed) pinned to llama.cpp b13468, the version every benchmark used. AMD documents ROCm on Radeon under WSL, not inside Kubernetes; `rocm-smi` does not work under WSL, so GPU metrics need another route in Phase 4. |
+| B. GPU outside the cluster | llama-server stays native on Windows (the measured setup); the cluster runs the gateway, Prometheus and Grafana and reaches llama-server through a selector-less Service pointing at `host.docker.internal` | Small downloads only. Works for sure, but the model server is not a Kubernetes workload, which weakens the project. |
+| C. Dual-boot Ubuntu (from D0.2) | Native Linux with the AMD device plugin | Largest system change; only if A fails and B is not enough. |
+
+- **Recommendation:** A, timeboxed: if the pod cannot run llama-server on the GPU after two documented attempts, fall back to B and record the blocker. Everything in A is removable with `kind delete cluster` and `docker rmi`.
+- **Downloads and installs for A (all need approval):** the ROCm dev image above (build stage only; the runtime image keeps only the libraries llama-server needs); the librocdxg 1.2.2 packages from ROCm/librocdxg (small); the kind v0.33.0 binary into `tools/bin/` (gitignored, about 10 MB) and its node image. kubectl 1.36.1 is already installed. Nothing is installed on Windows or in a WSL distro.
+- **Phase 3 steps if approved:** 3.1 llama-server in a plain container on the GPU (`rocminfo`, then a short 1/8/16-user run compared with the native numbers); 3.2 kind cluster and a GPU pod with a readiness probe on `/health`; 3.3 the FastAPI gateway (API key, rate limit, request IDs, `/metrics`) as a Deployment in front of it; 3.4 the same load runs through the gateway, to measure what containers, the WSL GPU bridge and the gateway cost against native Windows.
