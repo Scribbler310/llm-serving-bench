@@ -46,7 +46,7 @@ This compares whole setups, model and engine together, because that is the choic
 | Expert weights copied to RAM | 17.2 |
 | RAM in use on a 16 GB NVIDIA machine with this pack (Basalt, headless Linux, whole system) | 27.1 |
 | This machine, total | 31.4 |
-| This machine, free on 2026-12-23 with Chrome, VS Code, Discord and Steam open | 10.8 |
+| This machine, free on 2026-12-23 with everyday programs open | 10.8 |
 
 What stage 6.0 found in the code and docs:
 
@@ -150,7 +150,7 @@ One run per setting, thinking off, temperature 0, 81,920-token context, `--kv in
 
 ### The 3-bit pack, same test
 
-The 4-bit pack fits, but not next to normal programs: 10.8 GiB of RAM was free with Chrome, Discord and Steam open, and it takes 12.5. So the fallback was downloaded and tested the same way (`Qwen4-35B-A3B-STQ-3.000bpw-16GB.basalt`, checksum matches).
+The 4-bit pack fits, but not next to normal programs: 10.8 GiB of RAM was free with everyday programs open, and it takes 12.5. So the fallback was downloaded and tested the same way (`Qwen4-35B-A3B-STQ-3.000bpw-16GB.basalt`, checksum matches).
 
 | Setting | Chat tok/s | Code tok/s | Lowest free RAM, chat and code | CPU, chat and code | 65,687-token prompt |
 |---|---|---|---|---|---|
@@ -161,7 +161,7 @@ The 4-bit pack fits, but not next to normal programs: 10.8 GiB of RAM was free w
 - 91% of the expert weights stay in VRAM; only 1 GiB has to be in RAM.
 - It takes about 6.2 GiB of RAM in normal use, half of the 4-bit pack, and about 12 GiB for the 34 s it takes to read a very long prompt.
 - Same three correct answers. Quality has not been compared yet: that is what Sets 1 and 2 are for.
-- With Chrome, VS Code, Discord, AMD Software and NordVPN open (16.4 GiB free before the start), same settings: 119 tok/s chat, 153 tok/s code, lowest free RAM 10.1 GiB, CPU 17%. The long prompt took 34.2 s with 6.0 GiB free and CPU 69%.
+- With a browser, an editor and other everyday programs open (16.4 GiB free before the start), same settings: 119 tok/s chat, 153 tok/s code, lowest free RAM 10.1 GiB, CPU 17%. The long prompt took 34.2 s with 6.0 GiB free and CPU 69%.
 
 **Decision (2026-12-23):** the 3-bit pack with 2 workers and a 1.2 GiB budget is candidate C. The rule was at least 6 GiB of RAM free with normal programs open, at least 60 tok/s, and a CPU that leaves other programs usable. The 4-bit pack is kept as a comparison, to measure what 3-bit costs on tasks; it runs with other programs closed.
 

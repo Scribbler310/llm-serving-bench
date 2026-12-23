@@ -2,7 +2,7 @@
 
 Serving and benchmarking an open LLM on a consumer AMD GPU (Radeon RX 9070 XT, 16 GB, RDNA4 / gfx1201): speed and quality across quantization levels and concurrency, a local Kubernetes deployment behind a FastAPI gateway, Prometheus and Grafana monitoring with two SLOs, and CI/CD. No cloud, $0 budget.
 
-**Status:** all five phases done: llama.cpp baseline, quantization sweep, Kubernetes deployment behind a gateway, Prometheus and Grafana with SLO capacity tests, and CI/CD (vLLM deferred, DECISIONS D1.4). Default serving quant: **Q4_K_M**. Decisions and their outcomes: [docs/DECISIONS.md](docs/DECISIONS.md).
+**Status:** all five phases done: llama.cpp baseline, quantization sweep, Kubernetes deployment behind a gateway, Prometheus and Grafana with SLO capacity tests, and CI/CD (vLLM deferred, DECISIONS D1.4). A sixth, on coding agents, stopped after its pilot. Default serving quant: **Q4_K_M**. Decisions and their outcomes: [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## What I found
 
@@ -11,6 +11,7 @@ Serving and benchmarking an open LLM on a consumer AMD GPU (Radeon RX 9070 XT, 1
 - **Under open-loop traffic, capacity is 1 req/s in the cluster and 2 req/s native** at p95 TTFT 1 s and p95 latency 4 s. Latency, not time to first token, breaks first: requests spread over the server's 16 slots decode at about half their closed-loop speed (Phase 4).
 - **Some fixes did not help, and are kept in the record:** `--no-cache-prompt` changed nothing, and `--kv-unified` queued requests for 15 to 30 s.
 - **Every change is checked on a fresh cluster.** CI deploys the real manifests with a stub model server and runs auth, streaming, rate-limit, load and scrape checks (Phase 5).
+- **A 35B mixture-of-experts model runs a coding agent on the same card, and beats the 9B.** In a 13-task pilot, Qwen4-35B-A3B at 3 bits solved 9 tasks and Qwen3.5 9B solved 3 to 4 (Phase 6). Small sample: it picks a model for this machine, it is not a benchmark score.
 
 ## Architecture
 
@@ -129,6 +130,25 @@ SLOs: time to first token p95 at most 1 s, end-to-end p95 at most 4 s, errors un
 | `release.yml` | tag `v*` | builds the gateway and load generator images and pushes them to the GitHub Container Registry |
 
 The GPU path cannot run on GitHub's runners, so the benchmarks stay manual (DECISIONS D5.1). All of it runs locally: [GUIDE Phase 5](docs/GUIDE.md#phase-5-cicd-and-write-up).
+
+### Coding agent pilot (Phase 6)
+
+Tokens per second do not say whether a model gets work done, so this phase counts finished tasks. [Caldera](https://github.com/yassinsolim/caldera) (an AMD port of the Basalt engine, commit `52bef0b`, built natively on Windows) runs Qwen4-35B-A3B with 91% of its expert weights in VRAM and 1 GiB in RAM.
+
+| Qwen4-35B-A3B | Chat tok/s | Code tok/s | RAM it takes, chat and code |
+|---|---|---|---|
+| 4-bit (NVFP4) | 122 | 168 | 12.5 GiB |
+| **3-bit (STQ 3.0 bpw)** | **133** | **178** | **6.2 GiB** |
+
+The 3-bit pack leaves room for other programs, so it went into the pilot: 13 tasks drawn at random with a fixed seed, one run each. Three are agent tasks written for this project (find the file, edit it, run the tests; scored by hidden tests), ten are exercises from the Aider polyglot benchmark with one retry.
+
+| | Qwen4-35B-A3B 3-bit, thinking low | Qwen3.5 9B, coding settings | Qwen3.5 9B, general settings |
+|---|---|---|---|
+| Agent tasks | **3 of 3** | 2 of 3 | 2 of 3 |
+| Exercises | **6 of 10** | 1 of 10 | 2 of 9 |
+| Finished tasks per hour | **21** | 4 | 9 |
+
+The 9B solved nothing that the larger model did not. With its coding settings, 4 of 13 tasks had a reply that never ended. The planned full run (82 exercises, 20 agent tasks three times) was not done, and the cost of 3-bit against 4-bit on tasks is not measured. The harness, all tasks, the plan with its decision rule, and every problem on the way: [`agentbench/`](agentbench/) and [docs/PLAN-coding-agent.md](docs/PLAN-coding-agent.md).
 
 ## Limitations
 
