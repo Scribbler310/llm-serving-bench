@@ -107,7 +107,7 @@ def test_tools_stay_inside_the_project(tmp_path):
     project = agent.Project(folder, local)
     for path in ("../secret.txt", str(tmp_path / "secret.txt"), ".", "x/../../secret.txt"):
         assert "error" in project.read_file(path)
-        assert "error" in project.replace_text(path, "", "x")
+        assert "error" in project.create_file(path, "x")
         assert "error" in project.replace_text(path, "secret", "x")
     assert (tmp_path / "secret.txt").read_text() == "secret"
 
@@ -117,8 +117,11 @@ def test_tool_mistakes_are_explained(tmp_path):
     project = agent.Project(tmp_path, local)
     assert "2 times" in project.call("replace_text", {"path": "a.py", "old": "x", "new": "y"})
     assert "0 times" in project.call("replace_text", {"path": "a.py", "old": "z", "new": "y"})
-    assert "already exists" in project.call("replace_text", {"path": "a.py", "old": "", "new": "y"})
-    assert project.call("replace_text", {"path": "new/b.py", "old": "", "new": "y"}) == "created new/b.py"
+    assert "empty" in project.call("replace_text", {"path": "a.py", "old": "", "new": "y"})
+    assert "create_file" in project.call("replace_text", {"path": "new/b.py", "old": "x", "new": "y"})
+    assert "already exists" in project.call("create_file", {"path": "a.py", "content": "y"})
+    assert project.call("create_file", {"path": "new/b.py", "content": "y"}) == "created new/b.py"
+    assert (tmp_path / "new" / "b.py").read_text() == "y"
     assert "no tool" in project.call("shell", {"cmd": "ls"})
     assert "no tool" in project.call("_path", {"path": "a.py"})
     assert "needs the text arguments" in project.call("read_file", {"path": 3})
@@ -146,6 +149,13 @@ def test_invalid_arguments_are_counted(tmp_path):
     broken = {"role": "assistant", "tool_calls": [{"id": "1", "function": {"name": "read_file", "arguments": '{"path": '}}]}
     record = agent.solve(Scripted(broken, call("nope"), say("done")), "x", tmp_path, local)
     assert (record["bad_calls"], record["end"]) == (2, "done")
+
+
+def test_the_reply_gets_what_is_left_of_the_context():
+    client = Client("http://x", "x", max_tokens=48000, context=65536)
+    assert client.room([{"role": "user", "content": "x" * 1000}]) == 48000
+    assert 20000 < client.room([{"role": "user", "content": "x" * 100_000}]) < 25000
+    assert client.room([{"role": "user", "content": "x" * 1_000_000}]) == 4096
 
 
 def test_a_missing_server_stops_the_run(tmp_path):

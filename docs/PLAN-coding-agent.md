@@ -1,6 +1,6 @@
 # Phase 6 plan: can a 16 GB card run a useful coding agent?
 
-Status: **PROPOSED**, 2026-12-23. Stage 6.0 (reading the source) and the first 4-bit runs of stage 6.1 are done. Each stage ends with a stop for approval.
+Status: **stopped after the pilot**, 2026-12-23. Stages 6.0 to 6.3 are done, 6.4 was not run. Each stage ends with a stop for approval.
 
 Changed 2026-12-23: only the 4-bit pack is tested first. The 3-bit pack is the fallback if 4-bit does not fit in memory or runs too slowly.
 
@@ -203,6 +203,33 @@ For the pilot to settle: on a Set 1 exercise the model was still thinking after 
 | Caldera did not start: `--config: cannot read` | Its log | Git Bash changed the path; started from Python instead |
 | With no server, every task was recorded as an engine error | The same failed start | The run now stops when nothing answers at the address |
 | Docker held 7.3 GiB of RAM after the image build | Process list | Cleared the file cache of its virtual machine; to be checked before each run |
+
+## Stage 6.3: pilot results (2026-12-23)
+
+13 tasks, drawn with a fixed seed before the first run: 10 from Set 1 and 3 from Set 2. One run per task.
+
+| | Qwen4-35B-A3B 3-bit, Caldera, thinking `low` | Qwen3.5 9B, llama.cpp, coding settings | Qwen3.5 9B, general settings |
+|---|---|---|---|
+| Agent tasks (Set 2) | **3 of 3** | 2 of 3 | 2 of 3 |
+| Exercises (Set 1) | **6 of 10** | 1 of 10 | 2 of 9 |
+| Total | **9 of 13** | 3 of 13 | 4 of 12 |
+| Time | 25 min | 51 min | 27 min |
+| Finished tasks per hour | **21** | 4 | 9 |
+| Time for the 3 agent tasks | **81 s** | 608 s | 355 s |
+
+The 9B solved no task that the 3-bit model did not solve. With the coding settings it solved 6 fewer (exact McNemar test, p = 0.03), with the general settings 5 fewer of 12 (p = 0.06).
+
+Settings for the 9B are the two its publisher recommends: temperature 0.6 for coding, or temperature 1.0 with a presence penalty of 1.5. With the first, 4 tasks had a reply that never ended (one line repeated 962 times); with the second none did. The last exercise (`javascript/zipper`) was not run with the general settings; both other columns failed it.
+
+**Stopped here (2026-12-23, decided by the user).** The full run (stage 6.4) was not done: the pilot answers which model to use on this machine. What it does not answer: the pass rates themselves, which 13 tasks give only roughly; `gemma4:26b`; and what 3-bit costs against 4-bit on tasks. The decision rule above asked for the full sets, so this is a choice for daily use, not the planned benchmark result.
+
+| Problem | How found | Fix |
+|---|---|---|
+| The model could not create files: the tool needed an empty text argument | Transcript of a failed task: ten attempts, then a workaround | Separate `create_file` tool; the three agent tasks were run again |
+| Second attempts refused as "out of context" | Two exercises failed the same way; Caldera's error text | The reply limit now shrinks with the prompt; the two exercises were run again |
+| The 9B ran on the CPU at 14 tok/s, and an hour of results was useless | Tasks timing out without one finished reply, then the server log | Known from GUIDE 1.1: hipBLAS and rocBLAS have to be on `PATH`. The start now names the GPU and refuses to run below 60 tok/s |
+| The Phase 3 Kubernetes node started with Docker and used RAM | `docker ps` | Stopped, restart policy set to `no` |
+| A stop command killed its own shell | Exit code 15 | `vendor/stop.py` matches Python processes and model servers only |
 
 ## Safety
 

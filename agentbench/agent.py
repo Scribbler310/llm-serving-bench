@@ -40,11 +40,12 @@ TOOLS = [
     _tool("read_file", "Read a file.", path="Path from the project folder, such as tests/test_a.py"),
     _tool(
         "replace_text",
-        "Replace text in a file. `old` must occur exactly once in the file. With an empty `old`, a new file is created with `new` as its content.",
+        "Replace text in an existing file. `old` must occur exactly once in the file.",
         path="Path from the project folder",
         old="The exact text to replace, including line breaks and indentation",
         new="The text to put there",
     ),
+    _tool("create_file", "Create a new file.", path="Path from the project folder", content="The whole content of the file"),
     _tool("run_tests", "Run all tests in tests/ and show the output."),
 ]
 
@@ -83,20 +84,26 @@ class Project:
         full = self._path(path)
         if full is None:
             return "error: the path has to be inside the project"
-        if not old:
-            if full.exists():
-                return f"error: {path} already exists; give the text to replace in `old`"
-            full.parent.mkdir(parents=True, exist_ok=True)
-            full.write_text(new, encoding="utf-8", newline="\n")
-            return f"created {path}"
         if not full.is_file():
-            return f"error: no file {path}"
+            return f"error: no file {path}; use create_file for a new one"
+        if not old:
+            return "error: `old` is empty"
         text = full.read_text(encoding="utf-8", errors="replace")
         count = text.count(old)
         if count != 1:
             return f"error: `old` occurs {count} times in {path}, it has to be exactly once"
         full.write_text(text.replace(old, new), encoding="utf-8", newline="\n")
         return f"changed {path}"
+
+    def create_file(self, path, content):
+        full = self._path(path)
+        if full is None:
+            return "error: the path has to be inside the project"
+        if full.exists():
+            return f"error: {path} already exists; use replace_text to change it"
+        full.parent.mkdir(parents=True, exist_ok=True)
+        full.write_text(content, encoding="utf-8", newline="\n")
+        return f"created {path}"
 
     def run_tests(self):
         code, out = self.run(self.folder, [*PYTEST, "tests"], TEST_TIMEOUT)
@@ -162,6 +169,8 @@ def failure(record):
         return "engine error"
     if record["end"] == "context":
         return "out of context"
+    if record["turns"] and record["turns"][-1].get("finish") == "length":
+        return "endless reply"
     if record["most_repeated_call"] >= 5:
         return "loop"
     if record["end"] in ("time", "steps"):

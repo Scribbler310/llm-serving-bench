@@ -46,6 +46,7 @@ def summary(record):
         **{k: record.get(k) for k in ("passed", "reason", "detail", "end", "error", "passed_at", "bad_calls") if record.get(k) is not None},
         "seconds": round(record["seconds"], 2),
         "steps": len(turns),
+        "endless_replies": sum(t.get("finish") == "length" for t in turns),
         "model_seconds": round(sum(t["seconds"] for t in turns), 2),
         **{k: sum(t[k] or 0 for t in turns) for k in ("prompt_tokens", "cached_tokens", "completion_tokens")},
     }

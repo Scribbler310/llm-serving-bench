@@ -21,15 +21,22 @@ class ContextFull(ServerError):
 class Client:
     """`extra` goes into every request: sampling, thinking level, and so on."""
 
-    def __init__(self, url, model, extra=None, max_tokens=8192):
+    def __init__(self, url, model, extra=None, max_tokens=48000, context=65536):
         self.url = url.rstrip("/") + "/v1/chat/completions"
         self.model = model
         self.extra = extra or {}
         self.max_tokens = max_tokens
+        self.context = context
+
+    def room(self, messages, tools=None):
+        """Tokens left for the reply. Caldera refuses a request whose prompt and max_tokens do not fit
+        the context together. Counted as 2.5 characters per token, which is more than code needs."""
+        used = len(json.dumps([messages, tools or []], ensure_ascii=False)) / 2.5
+        return int(max(4096, min(self.max_tokens, self.context - used - 1024)))
 
     def chat(self, messages, tools=None, timeout=600):
         """(message, stats) for one reply."""
-        body = {"model": self.model, "messages": messages, "max_tokens": self.max_tokens, **self.extra}
+        body = {"model": self.model, "messages": messages, "max_tokens": self.room(messages, tools), **self.extra}
         if tools:
             body["tools"] = tools
         request = urllib.request.Request(self.url, json.dumps(body).encode(), {"Content-Type": "application/json"})
