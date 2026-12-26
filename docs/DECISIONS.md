@@ -162,3 +162,27 @@ Requirements: open license, a family readers recognize, an instruct model, small
 - **Not in CI:** anything that needs the GPU. GitHub's hosted runners have none, and a self-hosted runner on this PC would run untrusted workflow code on a personal machine. The GPU image, the benchmarks and the SLO sweeps stay manual and documented (GUIDE 3.1, 4.4).
 - **CD:** a version tag publishes the gateway and load generator images to the GitHub Container Registry. There is no deployment target to roll out to (the cluster is local), so "deploy" stops at published images.
 - **Status:** run locally (lint, 15 tests, smoke test passed), then on GitHub after the repo was created as private on 2026-12-22 (GUIDE T34 for the one fix needed).
+
+## 2026-12-25 D7.1: Which models can replace the 3-bit Qwen4, and how that is decided (written before the first scored run)
+
+- **Question:** does a dense model, or an older mixture-of-experts model already on disk, beat Qwen4-35B-A3B 3-bit (Phase 6: 9 of 13 tasks, 21 finished tasks per hour) for coding on this card?
+- **Candidates:**
+
+  | Model | File | GB | Engine | Thinking | Cache |
+  |---|---|---:|---|---|---|
+  | Gemma 4 12B, dense | unsloth `gemma-4-12b-it-UD-Q6_K_XL.gguf` | 10.69 | llama.cpp b13468, ROCm | on (it has no levels) | 16-bit |
+  | Muse Glimmer 1.5 30B, dense, text only | bartowski `Muse-Glimmer-1.5-30B-IQ3_XXS.gguf` | 11.55 | same | `low` | 16-bit |
+  | gpt-oss 20B, stock | Ollama blob `8ecb5d4ad617`, MXFP4 | 13.79 | same | `low` | 8-bit |
+  | gpt-oss 20B "heretic", refusals removed | Ollama blob `fed72782bd0a`, IQ4_NL | 11.82 | same | `low` | 8-bit |
+
+- **Unchanged from Phase 6:** the 13 pilot tasks, prompts, tools, limits (30 steps, 10 minutes, 65,536 tokens), one run per task, and each publisher's sampling settings. The incumbents are not run again on the tasks. `agentbench/phase7.py` only starts the servers and calls that harness.
+- **Settings chosen before the results:**
+  - Models with thinking levels run on `low`, as Qwen4 did. Glimmer's own default is `xhigh` and gpt-oss's is `medium`, so both may do better with more thinking and more time.
+  - Gemma runs at Q6, not Q8: Q8 at 64K spills about 0.5 GiB into normal memory and writes at 28 instead of 40 tok/s (measured with a file of zeros, so only memory and speed).
+  - The gpt-oss pair uses an 8-bit cache: with 16 bits the stock model spills 1.7 GiB at 64K and writes at 39 instead of 87 tok/s. Qwen4 also uses an 8-bit cache.
+  - The stock gpt-oss file has no chat template inside, so both gpt-oss models get the one shipped with llama.cpp.
+- **Before the pilot,** each new model does one agent task that is not among the 13 (`shop-coupon`). For Glimmer this checks an open llama.cpp report of broken tool calls (issue 35250). If the engine fails on it, the pilot waits for a decision.
+- **Rule, daily driver:** a candidate replaces Qwen4 only if it finishes **at least 9 of 13** tasks, **more than 21 tasks per hour**, all 3 agent tasks, and leaves at least 6 GiB of RAM free. If several do, the one with the most finished tasks per hour.
+- **Rule, hard-problem model:** a candidate is picked for occasional hard problems only if it finishes **at least 10 of 13** and at least 2 of the 4 tasks Qwen4 failed (`python/react`, `python/paasio`, `javascript/rest-api`, `javascript/zipper`). Otherwise there is no separate hard-problem model.
+- **Reported separately:** wrong answers, out of time, endless replies, malformed tool calls and engine errors. An engine error counts as not finished and is not quietly rerun.
+- **What this cannot show:** with 13 tasks and one run each, a lead of one or two tasks is within chance. The 4 "hard" tasks are the ones Qwen4 failed once, which favours every other model on them. Qwen4 runs on a different engine (Caldera), so this compares whole setups. The gpt-oss pair differs in quantization as well as in the removed refusals, so it tests both together.
