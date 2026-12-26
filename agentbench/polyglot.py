@@ -48,11 +48,24 @@ def exercises(root=ROOT):
     return [e for e in found if e.id not in EXCLUDED]
 
 
-def prompt(exercise):
+def enabled(text):
+    """A JavaScript test file with all its tests switched on; exercises ship with all but the first off."""
+    return re.sub(r"\bx(test|it|describe)\(", r"\1(", re.sub(r"\b(test|it|describe)\.skip\(", r"\1(", text))
+
+
+def test_text(exercise, name):
+    text = (exercise.folder / name).read_text(encoding="utf-8")
+    return enabled(text) if name.endswith(".js") else text
+
+
+def prompt(exercise, show_tests=False):
     docs = exercise.folder / ".docs"
     parts = [(docs / n).read_text(encoding="utf-8") for n in ("introduction.md", "instructions.md", "instructions.append.md") if (docs / n).exists()]
     for name in exercise.solution:
         parts.append(f"FILE: {name}\n```\n{(exercise.folder / name).read_text(encoding='utf-8')}```")
+    if show_tests:
+        for name in exercise.tests:
+            parts.append(f"The tests, in {name}. Do not change this file.\n```\n{test_text(exercise, name)}```")
     names = ", ".join(exercise.solution)
     parts.append(
         f"Write the solution in {names}. Keep the names and signatures that are there, tests import them. Use only the standard library. "
@@ -78,17 +91,15 @@ def check(exercise, files, run):
         shutil.copytree(exercise.folder, work, ignore=shutil.ignore_patterns(*SKIPPED_FILES))
         for name, text in files.items():
             (work / name).write_text(text, encoding="utf-8", newline="\n")
-        for name in exercise.tests:  # exercises ship with all tests but the first switched off
+        for name in exercise.tests:
             if name.endswith(".js"):
-                text = (work / name).read_text(encoding="utf-8")
-                text = re.sub(r"\bx(test|it|describe)\(", r"\1(", re.sub(r"\b(test|it|describe)\.skip\(", r"\1(", text))
-                (work / name).write_text(text, encoding="utf-8", newline="\n")
+                (work / name).write_text(test_text(exercise, name), encoding="utf-8", newline="\n")
         code, out = run(work, exercise.command(), TIMEOUT)
         return code == 0, "The tests did not finish in time." if code == 124 else out
 
 
-def solve(client, exercise, run, attempts=2):
-    messages = [{"role": "user", "content": prompt(exercise)}]
+def solve(client, exercise, run, attempts=2, show_tests=False):
+    messages = [{"role": "user", "content": prompt(exercise, show_tests)}]
     turns, end, error, passed_at = [], "failed", "", 0
     start = time.perf_counter()
     try:

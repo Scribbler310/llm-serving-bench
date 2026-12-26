@@ -191,6 +191,18 @@ def test_prompt(exercise):
     assert "SECRET" not in text and "assert double" not in text
 
 
+def test_prompt_with_the_tests(exercise):
+    hidden, shown = polyglot.prompt(exercise), polyglot.prompt(exercise, show_tests=True)
+    before, tests, after = shown.partition("The tests, in ")
+    assert tests and "assert double" in after and "SECRET" not in shown
+    end = after.index("Write the solution in")
+    assert before + after[end:] == hidden
+
+
+def test_shown_javascript_tests_are_the_ones_that_run():
+    assert polyglot.enabled("test('a', f);\nxtest('b', f);\ntest.skip('c', f);") == "test('a', f);\ntest('b', f);\ntest('c', f);"
+
+
 def test_reply_parsing(exercise):
     assert polyglot.parse(exercise, GOOD) == {"double.py": "def double(x):\n    return 2 * x\n"}
     assert polyglot.parse(exercise, BAD) == {"double.py": "def double(x):\n    return 3 * x\n"}

@@ -25,9 +25,9 @@ def jobs(which, repeats):
     return [(t.id, r, t) for r in range(1, repeats + 1) for t in TASKS]
 
 
-def run_one(which, client, job, run):
+def run_one(which, client, job, run, show_tests=False):
     if which == 1:
-        record = polyglot.solve(client, job, run)
+        record = polyglot.solve(client, job, run, show_tests=show_tests)
         record["passed"] = record["end"] == "passed"
         record["reason"] = "" if record["passed"] else "wrong answer" if record["end"] == "failed" else record["end"]
         return record
@@ -60,6 +60,7 @@ def main():
     p.add_argument("--set", type=int, choices=(1, 2), required=True)
     p.add_argument("--extra", type=json.loads, default={}, help="JSON that goes into every request")
     p.add_argument("--repeats", type=int, default=3, help="runs per task in Set 2")
+    p.add_argument("--show-tests", action="store_true", help="add the test file to the prompt in Set 1")
     p.add_argument("--only", nargs="*", help="task ids")
     a = p.parse_args()
 
@@ -73,8 +74,9 @@ def main():
     for task, n, job in jobs(a.set, a.repeats):
         if (task, n) in done or (a.only and task not in a.only):
             continue
-        record = run_one(a.set, client, job, sandbox.run)
-        line = {"task": task, "run": n, **summary(record), "extra": a.extra, "at": time.strftime("%Y-%m-%dT%H:%M:%S")}
+        record = run_one(a.set, client, job, sandbox.run, a.show_tests)
+        shown = {"show_tests": a.show_tests} if a.set == 1 else {}
+        line = {"task": task, "run": n, **summary(record), **shown, "extra": a.extra, "at": time.strftime("%Y-%m-%dT%H:%M:%S")}
         (raw / f"{task.replace('/', '_')}-{n}.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
         with out.open("a", encoding="utf-8", newline="\n") as f:
             f.write(json.dumps(line) + "\n")
