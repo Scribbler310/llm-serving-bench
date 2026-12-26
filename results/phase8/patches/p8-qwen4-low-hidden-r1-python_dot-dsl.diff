@@ -1,0 +1,39 @@
+--- p8-qwen4-low-hidden-r1/dot_dsl.py
++++ patched/dot_dsl.py
+@@ -88,7 +88,7 @@
+     def __init__(self, data=None):
+         self.nodes = []
+         self.edges = []
+-        self.attributes = []
++        self.attrs = {}
+ 
+         if data is None:
+             data = []
+@@ -105,7 +105,7 @@
+     def _add(self, item):
+         if not isinstance(item, (tuple, list)):
+             raise TypeError("Graph item malformed")
+-        if len(item) == 0:
++        if len(item) < 2:
+             raise TypeError("Graph item incomplete")
+ 
+         kind = item[0]
+@@ -139,9 +139,9 @@
+     def _add_attribute(self, item):
+         name = item[1] if len(item) > 1 else None
+         value = item[2] if len(item) > 2 else None
+-        if not isinstance(name, str):
+-            raise ValueError("Attr is malformed")
+-        self.attributes.append((name, value))
++        if len(item) != 3 or not isinstance(name, str):
++            raise ValueError("Attribute is malformed")
++        self.attrs[name] = value
+ 
+     # ------------------------------------------------------------------
+     # helpers
+@@ -166,4 +166,4 @@
+ 
+     def __repr__(self):
+         return "Graph(nodes={!r}, edges={!r}, attributes={!r})".format(
+-            self.nodes, self.edges, self.attributes)
++            self.nodes, self.edges, self.attrs)

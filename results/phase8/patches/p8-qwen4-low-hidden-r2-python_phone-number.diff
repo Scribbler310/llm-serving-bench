@@ -1,0 +1,15 @@
+--- p8-qwen4-low-hidden-r2/phone_number.py
++++ patched/phone_number.py
+@@ -54,9 +54,9 @@
+         if digit == "1":
+             raise ValueError(f"{part} cannot start with one")
+ 
+-    def pretty_print(self):
+-        """Return the number formatted as (XXX) XXX-XXXX."""
+-        return "({}) {}-{}".format(
++    def pretty(self):
++        """Return the number formatted as (XXX)-XXX-XXXX."""
++        return "({})-{}-{}".format(
+             self.number[:3], self.number[3:6], self.number[6:]
+         )
+ 

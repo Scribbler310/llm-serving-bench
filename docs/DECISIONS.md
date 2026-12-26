@@ -209,3 +209,19 @@ Requirements: open license, a family readers recognize, an instruct model, small
   python vendor\serve.py cfg-c.json qwen4.log
   # Per request: "reasoning_effort": "low", "temperature": 1.0, "top_p": 0.95, "top_k": 20
   ```
+
+## 2026-12-26 D8.1: Daily coding model after a run with visible tests (rule fixed 2026-12-25 in PLAN-phase8.md, before the results)
+
+- **Question:** do Phase 7's pick and its `low` thinking hold on fresh tasks once the model can read the tests?
+- **Results (26 tasks, two rounds, [results/phase8/table.md](../results/phase8/table.md)):** Glimmer `low` solved 50 of 52 runs at 102 finished tasks per hour, Glimmer `medium` 50 at 62, Qwen4 `low` 43 at 79.
+- **Rule by rule:**
+  1. **Level: `low` stays.** `medium` solved the same number (it needed 3 more tasks per round) and wrote 67% more tokens on the runs both solved.
+  2. **Daily model: Glimmer `low`.** 25 against 21.5 tasks per round, a lead of 3.5 with 3 needed. It also finishes more tasks per hour. Free RAM never fell below 8.0 GiB with Chrome and VS Code open, so the memory condition that was in doubt after Phase 7 holds.
+  3. **Second opinion: none.** Glimmer failed no task in both rounds, so there is nothing for Qwen4 to rescue. It solved both of its misses in the other round.
+  4. **Larger Glimmer file (IQ3_M): not proposed, on a reading the rule left open.** The rule asks for at least 4 failures, more than half of them real bugs, and does not say whether the hidden-test runs count. Without them there are 2 failures and the rule does not apply. With them there are 6, of which 4 are real bugs, and it would. The runs with tests shown are used, because that is how the model will be used. On those, a larger file could win back at most 2 of 52 runs, too few to measure.
+- **Format guessing:** showing the tests was worth 2 of 10 exercises for each model, and moved Glimmer from 1 to 18 first-try solutions in 20 runs. Six of the ten hidden-test failures were format guesses, proven by patches.
+- **How firm this is:**
+  - The lead over Qwen4 comes from round 1 (26 against 18). In round 2 Qwen4 solved 25 and Glimmer 24. The settings were identical, so this is sampling variation, and two rounds do not measure it well.
+  - Glimmer is at the ceiling. These tasks can no longer show whether `medium` or a larger file helps; that needs harder tasks.
+  - The agent tasks and the failure labels come from this project's own author and agent.
+- **Launch command:** unchanged from D7.1, with `"reasoning_effort": "low"`.

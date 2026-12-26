@@ -1,0 +1,83 @@
+--- p8-qwen4-low-hidden-r2/dot_dsl.py
++++ patched/dot_dsl.py
+@@ -19,7 +19,7 @@
+ NODE, EDGE, ATTR = range(3)
+ 
+ 
+-def _validate_name(name, message="NODE malformed"):
++def _validate_name(name, message="Node is malformed"):
+     """Make sure the given name is a usable identifier."""
+     if not isinstance(name, str) or not name:
+         raise ValueError(message)
+@@ -81,8 +81,8 @@
+     """A single node of a graph, with a name and a set of attributes."""
+ 
+     def __init__(self, name, attrs):
+-        self.name = _validate_name(name, "NODE malformed")
+-        self.attrs = _validate_attrs(attrs, "NODE malformed")
++        self.name = _validate_name(name, "Node is malformed")
++        self.attrs = _validate_attrs(attrs, "Node is malformed")
+ 
+     def __eq__(self, other):
+         return (isinstance(other, Node) and
+@@ -99,10 +99,10 @@
+     def __init__(self, src, dst, attrs):
+         for endpoint in (src, dst):
+             if not isinstance(endpoint, (Node, str)):
+-                raise ValueError("EDGE malformed")
++                raise ValueError("Edge is malformed")
+         self.src = src
+         self.dst = dst
+-        self.attrs = _validate_attrs(attrs, "EDGE malformed")
++        self.attrs = _validate_attrs(attrs, "Edge is malformed")
+ 
+     def __eq__(self, other):
+         return (isinstance(other, Edge) and
+@@ -126,7 +126,7 @@
+             return
+ 
+         try:
+-            items = list(data)
++            items = list(data) if not isinstance(data, str) else list(None)
+         except TypeError:
+             raise TypeError("Graph data malformed")
+ 
+@@ -142,7 +142,7 @@
+             self.edges.append(item)
+             return
+         if isinstance(item, dict):
+-            self.attrs.update(_validate_attrs(item, "ATTR malformed"))
++            self.attrs.update(_validate_attrs(item, "Attribute is malformed"))
+             return
+         if not isinstance(item, (tuple, list)) or len(item) < 2:
+             raise TypeError("Graph item incomplete")
+@@ -158,16 +158,16 @@
+             raise ValueError("Unknown item")
+ 
+     def _add_node(self, items):
+-        self.nodes.append(Node(items[0], _parse_attrs(items[1:], "NODE malformed")))
++        self.nodes.append(Node(items[0], _parse_attrs(items[1:], "Node is malformed")))
+ 
+     def _add_edge(self, items):
+         if len(items) < 2:
+-            raise ValueError("EDGE malformed")
++            raise ValueError("Edge is malformed")
+         self.edges.append(Edge(items[0], items[1],
+-                               _parse_attrs(items[2:], "EDGE malformed")))
++                               _parse_attrs(items[2:], "Edge is malformed")))
+ 
+     def _add_attr(self, items):
+-        self.attrs.update(_parse_attrs(items, "ATTR malformed"))
++        self.attrs.update(_parse_attrs(items, "Attribute is malformed"))
+ 
+     # -- convenient helpers ----------------------------------------------
+     def add_node(self, node):
+@@ -186,7 +186,7 @@
+ 
+     def set_attribute(self, name, value):
+         """Set a single attribute of the graph."""
+-        _validate_attrs({name: value}, "ATTR malformed")
++        _validate_attrs({name: value}, "Attribute is malformed")
+         self.attrs[name] = value
+         return self
+ 

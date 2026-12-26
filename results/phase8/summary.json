@@ -1,0 +1,191 @@
+{
+ "conditions": {
+  "glimmer-low": {
+   "runs": 52,
+   "solved": 50,
+   "solved_per_round": [
+    26,
+    24
+   ],
+   "agent_tasks_solved": 30,
+   "exercises_solved": 20,
+   "minutes": 29.3,
+   "tasks_per_hour": 102.4,
+   "tokens_per_solved": 1285,
+   "failed_runs": 2,
+   "tokens_per_failed_run": 1888,
+   "seconds_per_failed_run": 51,
+   "failure_share_of_tokens": 0.059,
+   "failure_share_of_time": 0.058,
+   "first_try": 18,
+   "after_retry": 2,
+   "malformed_calls": 0,
+   "engine_errors": 0,
+   "failure_types": {
+    "real bug": 2
+   },
+   "failed_both_rounds": []
+  },
+  "glimmer-medium": {
+   "runs": 52,
+   "solved": 50,
+   "solved_per_round": [
+    25,
+    25
+   ],
+   "agent_tasks_solved": 30,
+   "exercises_solved": 20,
+   "minutes": 48.2,
+   "tasks_per_hour": 62.3,
+   "tokens_per_solved": 2163,
+   "failed_runs": 2,
+   "tokens_per_failed_run": 2587,
+   "seconds_per_failed_run": 68,
+   "failure_share_of_tokens": 0.048,
+   "failure_share_of_time": 0.047,
+   "first_try": 18,
+   "after_retry": 2,
+   "malformed_calls": 0,
+   "engine_errors": 0,
+   "failure_types": {
+    "real bug": 2
+   },
+   "failed_both_rounds": [
+    "shop-test-tiers"
+   ]
+  },
+  "qwen4-low": {
+   "runs": 52,
+   "solved": 43,
+   "solved_per_round": [
+    18,
+    25
+   ],
+   "agent_tasks_solved": 25,
+   "exercises_solved": 18,
+   "minutes": 32.7,
+   "tasks_per_hour": 78.8,
+   "tokens_per_solved": 4385,
+   "failed_runs": 9,
+   "tokens_per_failed_run": 8831,
+   "seconds_per_failed_run": 86,
+   "failure_share_of_tokens": 0.421,
+   "failure_share_of_time": 0.393,
+   "first_try": 13,
+   "after_retry": 5,
+   "malformed_calls": 0,
+   "engine_errors": 0,
+   "failure_types": {
+    "real bug": 9
+   },
+   "failed_both_rounds": [
+    "ledger-void"
+   ]
+  },
+  "glimmer-low-hidden": {
+   "runs": 20,
+   "solved": 16,
+   "solved_per_round": [
+    8,
+    8
+   ],
+   "agent_tasks_solved": 0,
+   "exercises_solved": 16,
+   "minutes": 18.1,
+   "tasks_per_hour": 52.9,
+   "tokens_per_solved": 2565,
+   "failed_runs": 4,
+   "tokens_per_failed_run": 2388,
+   "seconds_per_failed_run": 63,
+   "failure_share_of_tokens": 0.233,
+   "failure_share_of_time": 0.233,
+   "first_try": 1,
+   "after_retry": 15,
+   "malformed_calls": 0,
+   "engine_errors": 0,
+   "failure_types": {
+    "hidden format": 2,
+    "real bug": 2
+   },
+   "failed_both_rounds": [
+    "python/dot-dsl",
+    "javascript/parallel-letter-frequency"
+   ]
+  },
+  "qwen4-low-hidden": {
+   "runs": 20,
+   "solved": 14,
+   "solved_per_round": [
+    7,
+    7
+   ],
+   "agent_tasks_solved": 0,
+   "exercises_solved": 14,
+   "minutes": 31.3,
+   "tasks_per_hour": 26.8,
+   "tokens_per_solved": 15631,
+   "failed_runs": 6,
+   "tokens_per_failed_run": 11646,
+   "seconds_per_failed_run": 105,
+   "failure_share_of_tokens": 0.319,
+   "failure_share_of_time": 0.335,
+   "first_try": 0,
+   "after_retry": 14,
+   "malformed_calls": 0,
+   "engine_errors": 0,
+   "failure_types": {
+    "hidden format": 4,
+    "real bug": 2
+   },
+   "failed_both_rounds": [
+    "python/dot-dsl"
+   ]
+  }
+ },
+ "pairs": {
+  "medium minus low": {
+   "tasks": 26,
+   "difference": 0.0,
+   "low": -1.5,
+   "high": 1.5,
+   "pairs": 49,
+   "completion_tokens_first": 98624,
+   "completion_tokens_second": 58965,
+   "seconds_first": 2639,
+   "seconds_second": 1616
+  },
+  "Glimmer low minus Qwen4 low": {
+   "tasks": 26,
+   "difference": 3.5,
+   "low": 1.5,
+   "high": 6.0,
+   "pairs": 42,
+   "completion_tokens_first": 41015,
+   "completion_tokens_second": 107914,
+   "seconds_first": 1146,
+   "seconds_second": 1175
+  },
+  "Glimmer: tests shown minus hidden": {
+   "tasks": 10,
+   "difference": 2.0,
+   "low": 0.0,
+   "high": 5.0,
+   "pairs": 16,
+   "completion_tokens_first": 23454,
+   "completion_tokens_second": 31491,
+   "seconds_first": 629,
+   "seconds_second": 834
+  },
+  "Qwen4: tests shown minus hidden": {
+   "tasks": 10,
+   "difference": 2.0,
+   "low": -0.5,
+   "high": 4.5,
+   "pairs": 12,
+   "completion_tokens_first": 60946,
+   "completion_tokens_second": 137833,
+   "seconds_first": 510,
+   "seconds_second": 1151
+  }
+ }
+}

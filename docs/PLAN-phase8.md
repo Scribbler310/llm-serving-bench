@@ -1,6 +1,6 @@
 # Phase 8 plan: thinking effort on fresh tasks, with visible tests
 
-Status: **approved** 2026-12-25. Written before the gpt-oss results of Phase 7 were known; they (5 and 2 of 13) change nothing below.
+Status: **done** 2026-12-26, approved 2026-12-25. Outcome: [DECISIONS D8.1](DECISIONS.md). Written before the gpt-oss results of Phase 7 were known; they (5 and 2 of 13) change nothing below.
 
 ## Why
 

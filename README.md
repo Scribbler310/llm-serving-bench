@@ -2,7 +2,7 @@
 
 Serving and benchmarking an open LLM on a consumer AMD GPU (Radeon RX 9070 XT, 16 GB, RDNA4 / gfx1201): speed and quality across quantization levels and concurrency, a local Kubernetes deployment behind a FastAPI gateway, Prometheus and Grafana monitoring with two SLOs, and CI/CD. No cloud, $0 budget.
 
-**Status:** all five phases done: llama.cpp baseline, quantization sweep, Kubernetes deployment behind a gateway, Prometheus and Grafana with SLO capacity tests, and CI/CD (vLLM deferred, DECISIONS D1.4). A sixth and a seventh compare local models as coding agents in a 13-task pilot. Default serving quant: **Q4_K_M**. Decisions and their outcomes: [docs/DECISIONS.md](docs/DECISIONS.md).
+**Status:** all five phases done: llama.cpp baseline, quantization sweep, Kubernetes deployment behind a gateway, Prometheus and Grafana with SLO capacity tests, and CI/CD (vLLM deferred, DECISIONS D1.4). Phases 6 to 8 choose a local model for coding by finished tasks, not by tokens per second. Default serving quant: **Q4_K_M**. Decisions and their outcomes: [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## What I found
 
@@ -11,7 +11,7 @@ Serving and benchmarking an open LLM on a consumer AMD GPU (Radeon RX 9070 XT, 1
 - **Under open-loop traffic, capacity is 1 req/s in the cluster and 2 req/s native** at p95 TTFT 1 s and p95 latency 4 s. Latency, not time to first token, breaks first: requests spread over the server's 16 slots decode at about half their closed-loop speed (Phase 4).
 - **Some fixes did not help, and are kept in the record:** `--no-cache-prompt` changed nothing, and `--kv-unified` queued requests for 15 to 30 s.
 - **Every change is checked on a fresh cluster.** CI deploys the real manifests with a stub model server and runs auth, streaming, rate-limit, load and scrape checks (Phase 5).
-- **Two local models finish 9 of 13 coding tasks on this card, and tokens per second does not say which is quicker.** Muse Glimmer 1.5 30B writes 39 tok/s against 104 for Qwen4-35B-A3B, yet finished twice as many tasks per hour, because its failed attempts were short: 3,215 tokens per solved task against 17,528 (Phases 6 and 7). Small sample: it picks a model for this machine, it is not a benchmark score.
+- **The local coding model is Muse Glimmer 1.5 30B, and tokens per second would have picked another one.** With the tests visible it solved 50 of 52 runs at 102 finished tasks per hour; Qwen4-35B-A3B writes about 2.6 times as fast in the same runs, solved 43 and finished 79 per hour, spending 42% of its tokens on runs that failed. More thinking cost 67% more tokens and solved nothing extra (Phases 7 and 8). Small sample: it picks a model for this machine, it is not a benchmark score.
 
 ## Architecture
 
@@ -170,14 +170,30 @@ Same 13 tasks, prompts, limits and harness. The decision rule was committed befo
 
 Full tables, failure causes and memory: [results/phase7/table.md](results/phase7/table.md).
 
+### Fresh tasks with the tests visible (Phase 8)
+
+26 tasks that were in neither earlier phase, two rounds, browser and editor open. Rule fixed first: [docs/PLAN-phase8.md](docs/PLAN-phase8.md).
+
+| | Solved, of 52 runs | Finished tasks per hour | Tokens per solved task | Tokens lost to failures |
+|---|---:|---:|---:|---:|
+| **Glimmer, thinking `low`** | **50** | **102** | **1,285** | 6% |
+| Glimmer, thinking `medium` | 50 | 62 | 2,163 | 5% |
+| Qwen4 3-bit, thinking `low` | 43 | 79 | 4,385 | 42% |
+
+- **Glimmer on `low` stays the daily model** and leaves 8 GiB of RAM free with Chrome and VS Code open.
+- **Showing the tests matters as much as the model.** With them hidden, Glimmer solved 1 of 20 exercise runs on the first try; with them shown, 18 of 20. Six of the ten hidden-test failures pass once only names, messages or the form of the input and output are changed.
+- **The gap to Qwen4 is less certain than it looks.** Round 1 was 26 against 18, round 2 was 24 against 25, with the same settings.
+
+Full tables and every failure: [results/phase8/table.md](results/phase8/table.md). Decision: [DECISIONS D8.1](docs/DECISIONS.md).
+
 ## Limitations
 
 - One machine and one consumer GPU, under Windows; the cluster is kind on Docker Desktop, not a multi-node cluster.
 - The model is small (4B, plus a 9B check); answers are fixed at 128 tokens, and prompts are short chat questions.
 - The gateway's rate limit is per replica (in memory), so with 2 replicas a key gets twice the configured limit (GUIDE 5.2).
-- The coding results are 13 tasks with one run each: a lead of one or two tasks is within chance, and the time gap between Glimmer and Qwen4 rests on a few long tasks. Ten of the tasks are public exercises the models may have seen.
+- The coding results are small: 13 tasks with one run each in Phases 6 and 7, 26 tasks with two in Phase 8. In Phase 8 Qwen4 moved from 18 to 25 between two identical rounds, and Glimmer is so close to the maximum that these tasks cannot show further gains. The exercises are public and the models may have seen them.
 - The coding comparison is between whole setups. Qwen4 runs on Caldera and the others on llama.cpp, at different quantizations. The two gpt-oss files differ in quantization as well as in the removed refusals, so their gap cannot be assigned to either.
-- Models with thinking levels ran on `low`; more thinking may change the order.
+- Models with thinking levels ran on `low`. Only Glimmer was also tested on `medium`.
 - Why decode steps get faster as more requests share them (GUIDE 4.5) is measured but not explained.
 
 ## Reproduce

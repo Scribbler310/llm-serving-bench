@@ -1,0 +1,20 @@
+--- p8-glimmer-low-hidden-r1/dot_dsl.py
++++ patched/dot_dsl.py
+@@ -44,7 +44,7 @@
+             raise TypeError("Graph data malformed")
+ 
+         for item in data:
+-            if not isinstance(item, tuple) or len(item) == 0:
++            if not isinstance(item, tuple) or len(item) < 2:
+                 raise TypeError("Graph item incomplete")
+ 
+             kind = item[0]
+@@ -89,7 +89,7 @@
+                     raise ValueError("Attribute is malformed")
+ 
+             else:
+-                raise ValueError("Unknown graph item")
++                raise ValueError("Unknown item")
+ 
+     def __eq__(self, other):
+         return (isinstance(other, Graph) and

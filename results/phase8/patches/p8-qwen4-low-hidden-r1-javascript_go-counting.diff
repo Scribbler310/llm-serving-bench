@@ -1,0 +1,22 @@
+--- p8-qwen4-low-hidden-r1/go-counting.js
++++ patched/go-counting.js
+@@ -17,7 +17,10 @@
+   // x is the column, y is the row.
+   getTerritory(x, y) {
+     const cell = this._cell(x, y);
+-    if (cell === undefined || cell === 'B' || cell === 'W') {
++    if (cell === undefined) {
++      return { error: 'Invalid coordinate' };
++    }
++    if (cell === 'B' || cell === 'W') {
+       return { owner: 'NONE', territory: [] };
+     }
+ 
+@@ -131,6 +134,6 @@
+   }
+ 
+   _sort(coordinates) {
+-    return [...coordinates].sort((a, b) => (a[1] - b[1]) || (a[0] - b[0]));
++    return [...coordinates].sort((a, b) => (a[0] - b[0]) || (a[1] - b[1]));
+   }
+ }
