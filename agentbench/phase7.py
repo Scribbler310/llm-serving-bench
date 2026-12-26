@@ -52,9 +52,10 @@ MODELS = {
 
 
 def command(name, context, extra=()):
+    # -ctxcp: the default keeps 32 copies of the sliding-window cache in normal memory, about 15 GiB for Gemma.
     path, flags, _ = MODELS[name]
     return [
-        str(VENDOR / "rocm" / "llama-server.exe"), "-m", str(path), "-dev", "ROCm0", "-ngl", "99", "-fa", "on", "--fit", "off", "--cache-ram", "0",
+        str(VENDOR / "rocm" / "llama-server.exe"), "-m", str(path), "-dev", "ROCm0", "-ngl", "99", "-fa", "on", "--fit", "off", "--cache-ram", "0", "-ctxcp", "4",
         "-c", str(context), "-np", "1", "--jinja", "--host", "127.0.0.1", "--port", str(PORT), *flags, *extra,
     ]  # fmt: skip
 
@@ -174,26 +175,32 @@ def probe(name, characters):
 
 
 def tasks(name, label, agent_tasks, exercises, floor):
-    lowest, going = [99.0], [True]
+    lowest, going, server = [99.0], [True], []
 
     def watch():
         while going[0]:
-            lowest[0] = min(lowest[0], free_ram())
+            free = free_ram()
+            lowest[0] = min(lowest[0], free)
+            if free < 2 and server:
+                print(f"STOPPED: only {free:.1f} GiB of RAM free", flush=True)
+                server[0].stop()
+                os._exit(3)
             time.sleep(1)
 
     threading.Thread(target=watch, daemon=True).start()
-    with Server(name) as server:
-        speed = stream(server, "Count from 1 to 100.", 200)["decode_tok_s"]
+    with Server(name) as running:
+        server.append(running)
+        speed = stream(running, "Count from 1 to 100.", 200)["decode_tok_s"]
         print(f"speed check: {speed} tok/s", flush=True)
         if speed < floor:
             sys.exit(f"below {floor} tok/s: not on the GPU?")
         for which, only, more in ((2, agent_tasks, ["--repeats", "1"]), (1, exercises, [])):
             if only:
                 start = time.time()
-                subprocess.run([sys.executable, "-m", "agentbench.run", "--label", label, "--url", server.url, "--model", name,
+                subprocess.run([sys.executable, "-m", "agentbench.run", "--label", label, "--url", running.url, "--model", name,
                                 "--extra", json.dumps(MODELS[name][2]), "--set", str(which), *more, "--only", *only], cwd=ROOT, check=False)  # fmt: skip
                 print(
-                    f"== {label} set {which}: {time.time() - start:.0f}s, lowest free RAM {lowest[0]:.1f} GiB, {memory(server)}",
+                    f"== {label} set {which}: {time.time() - start:.0f}s, lowest free RAM {lowest[0]:.1f} GiB, {memory(running)}",
                     flush=True,
                 )
     going[0] = False
