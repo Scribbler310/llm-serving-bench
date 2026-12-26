@@ -37,6 +37,7 @@ def measures(rows):
         "minutes": round(seconds / 60, 1),
         "tasks_per_hour": round(3600 * solved / seconds, 1),
         "tokens_per_solved": round(tokens / solved),
+        "writing_tok_s": round(tokens / sum(r["model_seconds"] for r in rows), 1),
         "failed_runs": len(failed),
         "tokens_per_failed_run": round(lost_tokens / len(failed)) if failed else 0,
         "seconds_per_failed_run": round(lost_seconds / len(failed)) if failed else 0,

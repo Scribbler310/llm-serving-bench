@@ -10,7 +10,7 @@
 | Glimmer 1.5 30B, `medium` | 50 | 25 / 25 | 30 | 20 | 62 | 2,163 | 8.1 GiB |
 | Qwen4-35B-A3B 3-bit, `low` | 43 | 18 / 25 | 25 | 18 | 79 | 4,385 | 9.8 GiB |
 
-RAM was measured with Chrome and VS Code open.
+RAM was measured with Chrome and VS Code open. Tokens written per second of model time, prompt reading included: Glimmer `low` 37, Qwen4 `low` 98 (2.6 times as fast).
 
 Exercises with the tests hidden:
 
