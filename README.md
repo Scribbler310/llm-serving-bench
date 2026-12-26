@@ -2,7 +2,7 @@
 
 Serving and benchmarking an open LLM on a consumer AMD GPU (Radeon RX 9070 XT, 16 GB, RDNA4 / gfx1201): speed and quality across quantization levels and concurrency, a local Kubernetes deployment behind a FastAPI gateway, Prometheus and Grafana monitoring with two SLOs, and CI/CD. No cloud, $0 budget.
 
-**Status:** all five phases done: llama.cpp baseline, quantization sweep, Kubernetes deployment behind a gateway, Prometheus and Grafana with SLO capacity tests, and CI/CD (vLLM deferred, DECISIONS D1.4). Phases 6 to 8 choose a local model for coding by finished tasks, not by tokens per second. Default serving quant: **Q4_K_M**. Decisions and their outcomes: [docs/DECISIONS.md](docs/DECISIONS.md).
+**Status:** all five phases done: llama.cpp baseline, quantization sweep, Kubernetes deployment behind a gateway, Prometheus and Grafana with SLO capacity tests, and CI/CD (vLLM deferred, DECISIONS D1.4). Phases 6 to 8 choose a local model for coding by finished tasks, not by tokens per second. Phase 9 tests the same model on pictures. Default serving quant: **Q4_K_M**. Decisions and their outcomes: [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## What I found
 
@@ -186,12 +186,29 @@ Full tables, failure causes and memory: [results/phase7/table.md](results/phase7
 
 Full tables and every failure: [results/phase8/table.md](results/phase8/table.md). Decision: [DECISIONS D8.1](docs/DECISIONS.md).
 
+### Pictures with the same model (Phase 9)
+
+Glimmer 1.5 with its image projector, on the same card, as a separate launch at 32K context. Rules fixed first: [docs/PLAN-phase9.md](docs/PLAN-phase9.md).
+
+| Job | Score | Verdict |
+|---|---|---|
+| One document page to structured data | 162 of 162 fields and numbers over three runs | usable daily |
+| Layout problems on a website | 19 of 24 planted problems found; on the live site 3 of 14 findings were real | usable with verification |
+| Flooded road or not, 20 camera pictures | 4 of 10 floods found, no false alarms; the trained flood model found all 10 | not usable |
+
+- **The picture size decides whether documents work.** At the default 1,024 tokens per picture the model misread numbers and sounded just as sure. At 2,048 it made no mistake.
+- **Check what it says about contrast.** Four of its five invented findings called readable text too faint.
+- **A trained flood model beats a general one** at its own job, and answers in about 0.02 s instead of 16 s.
+
+Full results with example answers: [results/phase9/table.md](results/phase9/table.md). Launch command: [DECISIONS D9.1](docs/DECISIONS.md).
+
 ## Limitations
 
 - One machine and one consumer GPU, under Windows; the cluster is kind on Docker Desktop, not a multi-node cluster.
 - The model is small (4B, plus a 9B check); answers are fixed at 128 tokens, and prompts are short chat questions.
 - The gateway's rate limit is per replica (in memory), so with 2 replicas a key gets twice the configured limit (GUIDE 5.2).
 - The coding results are small: 13 tasks with one run each in Phases 6 and 7, 26 tasks with two in Phase 8. In Phase 8 Qwen4 moved from 18 to 25 between two identical rounds, and Glimmer is so close to the maximum that these tasks cannot show further gains. The exercises are public and the models may have seen them.
+- The picture tests are small: 12 website views, 1 page and 20 pictures from one road camera, judged without a second person.
 - The coding comparison is between whole setups. Qwen4 runs on Caldera and the others on llama.cpp, at different quantizations. The two gpt-oss files differ in quantization as well as in the removed refusals, so their gap cannot be assigned to either.
 - Models with thinking levels ran on `low`. Only Glimmer was also tested on `medium`.
 - Why decode steps get faster as more requests share them (GUIDE 4.5) is measured but not explained.

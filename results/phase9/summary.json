@@ -1,0 +1,247 @@
+{
+ "document_2048": {
+  "runs": [
+   {
+    "fields_right": 35,
+    "fields": 35,
+    "fields_wrong": [],
+    "numbers_right": 19,
+    "numbers": 19,
+    "numbers_missing": 0,
+    "numbers_not_on_list": 0,
+    "empty_fields_filled": 0
+   },
+   {
+    "fields_right": 35,
+    "fields": 35,
+    "fields_wrong": [],
+    "numbers_right": 19,
+    "numbers": 19,
+    "numbers_missing": 0,
+    "numbers_not_on_list": 0,
+    "empty_fields_filled": 0
+   },
+   {
+    "fields_right": 35,
+    "fields": 35,
+    "fields_wrong": [],
+    "numbers_right": 19,
+    "numbers": 19,
+    "numbers_missing": 0,
+    "numbers_not_on_list": 1,
+    "empty_fields_filled": 0
+   }
+  ],
+  "seconds": 64.0,
+  "projector_s": 31.6,
+  "tokens": 1229,
+  "decode_tok_s": 40.2
+ },
+ "document_1024": {
+  "runs": [
+   {
+    "fields_right": 34,
+    "fields": 35,
+    "fields_wrong": [
+     "experience.2.title"
+    ],
+    "numbers_right": 17,
+    "numbers": 19,
+    "numbers_missing": 2,
+    "numbers_not_on_list": 0,
+    "empty_fields_filled": 0
+   },
+   {
+    "fields_right": 33,
+    "fields": 35,
+    "fields_wrong": [
+     "education.0.degree",
+     "experience.2.title"
+    ],
+    "numbers_right": 15,
+    "numbers": 19,
+    "numbers_missing": 4,
+    "numbers_not_on_list": 2,
+    "empty_fields_filled": 0
+   },
+   {
+    "fields_right": 35,
+    "fields": 35,
+    "fields_wrong": [],
+    "numbers_right": 17,
+    "numbers": 19,
+    "numbers_missing": 2,
+    "numbers_not_on_list": 0,
+    "empty_fields_filled": 0
+   }
+  ],
+  "seconds": 55.8,
+  "projector_s": 14.3,
+  "tokens": 1620,
+  "decode_tok_s": 40.1
+ },
+ "document_2048_card": {
+  "runs": [
+   {
+    "fields_right": 35,
+    "fields": 35,
+    "fields_wrong": [],
+    "numbers_right": 19,
+    "numbers": 19,
+    "numbers_missing": 0,
+    "numbers_not_on_list": 0,
+    "empty_fields_filled": 0
+   },
+   {
+    "fields_right": 35,
+    "fields": 35,
+    "fields_wrong": [],
+    "numbers_right": 19,
+    "numbers": 19,
+    "numbers_missing": 0,
+    "numbers_not_on_list": 1,
+    "empty_fields_filled": 0
+   },
+   {
+    "fields_right": 35,
+    "fields": 35,
+    "fields_wrong": [],
+    "numbers_right": 19,
+    "numbers": 19,
+    "numbers_missing": 0,
+    "numbers_not_on_list": 0,
+    "empty_fields_filled": 0
+   }
+  ],
+  "seconds": 47.8,
+  "projector_s": 12.3,
+  "tokens": 1234,
+  "decode_tok_s": 38.6
+ },
+ "road": {
+  "glimmer": {
+   "run_1": {
+    "floods_found": 4,
+    "floods": 10,
+    "false_alarms": 0,
+    "clear": 10,
+    "not_sure": 0
+   },
+   "run_2": {
+    "floods_found": 4,
+    "floods": 10,
+    "false_alarms": 0,
+    "clear": 10,
+    "not_sure": 0
+   }
+  },
+  "flood_model": {
+   "floods_found": 10,
+   "floods": 10,
+   "false_alarms": 0,
+   "clear": 10,
+   "not_sure": 0
+  },
+  "gemma4": {
+   "floods_found": 4,
+   "floods": 10,
+   "false_alarms": 1,
+   "clear": 10,
+   "not_sure": 0
+  },
+  "same_answer_twice": 18,
+  "wrong": [
+   "covered night, run 1: clear",
+   "part night, run 1: clear",
+   "part night, run 1: clear",
+   "part, run 1: clear",
+   "part night, run 1: clear",
+   "part, run 1: clear",
+   "covered night, run 2: clear",
+   "covered night, run 2: clear",
+   "part night, run 2: clear",
+   "part, run 2: clear",
+   "part night, run 2: clear",
+   "part, run 2: clear"
+  ],
+  "seconds": 16.1,
+  "projector_s": 10.8,
+  "tokens": 180,
+  "decode_tok_s": 40.4
+ },
+ "site": {
+  "clean": {
+   "pictures": 24,
+   "findings": 14,
+   "invented": 5,
+   "by design": 6,
+   "real": 3
+  },
+  "planted": {
+   "pictures": 24,
+   "found": 19,
+   "missed": [
+    "cards-desktop-1",
+    "cards-desktop-2",
+    "skills-desktop-2",
+    "when-desktop-1",
+    "when-desktop-2"
+   ],
+   "other_findings": {
+    "by design": 6,
+    "invented": 1,
+    "real": 2
+   },
+   "found_by_size": {
+    "desktop": 7,
+    "mobile": 12
+   }
+  },
+  "seconds": 37.9,
+  "projector_s": 25.5,
+  "tokens": 435,
+  "decode_tok_s": 40.1
+ },
+ "memory": [
+  {
+   "name": "document-2048",
+   "lowest_free_ram": 5.7,
+   "Shared": 0.18,
+   "All": 13.09,
+   "Dedicated": 11.43,
+   "FreeRam": 5.9
+  },
+  {
+   "name": "document-1024",
+   "lowest_free_ram": 6.2,
+   "Shared": 0.18,
+   "All": 13.09,
+   "Dedicated": 11.43,
+   "FreeRam": 6.2
+  },
+  {
+   "name": "road",
+   "lowest_free_ram": 6.2,
+   "Shared": 0.18,
+   "All": 13.09,
+   "Dedicated": 11.43,
+   "FreeRam": 6.3
+  },
+  {
+   "name": "site",
+   "lowest_free_ram": 5.8,
+   "Shared": 0.18,
+   "All": 13.09,
+   "Dedicated": 11.43,
+   "FreeRam": 6.2
+  },
+  {
+   "name": "document-2048-card",
+   "lowest_free_ram": 6.4,
+   "Shared": 1.01,
+   "All": 15.24,
+   "Dedicated": 13.55,
+   "FreeRam": 6.4
+  }
+ ]
+}

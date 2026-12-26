@@ -1,6 +1,8 @@
 # Phase 9 plan: can the daily model read pictures?
 
-Status: setup and downloads approved 2026-12-26. The rules below were written after the memory check and before any scored run.
+Status: **done** 2026-12-26. Outcome: [DECISIONS D9.1](DECISIONS.md). Setup and downloads approved 2026-12-26. The rules below were written after the memory check and before any scored run.
+
+Corrections after the runs: the page in Test C has 19 numbers in its bullet points, not 20 (a course code was counted by mistake). A comparison with the projector on the card was added after the scored runs and is reported apart from them.
 
 ## Why
 

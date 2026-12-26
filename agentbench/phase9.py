@@ -4,6 +4,7 @@
     python -m agentbench.phase9 site        Test A: the live site, and the same views with one problem each
     python -m agentbench.phase9 document    Test C, one private page
     python -m agentbench.phase9 road        Test D, labelled road pictures of road-flood-watch
+    python -m agentbench.phase9 card        the document again with the projector on the card
 
 Raw answers go to results/raw/phase9/, which git ignores. Rules and scoring: docs/PLAN-phase9.md.
 """
@@ -62,10 +63,18 @@ def ask(server, prompt, image=None, max_tokens=6000):
         kind = "jpeg" if str(image).endswith("jpg") else "png"
         data = base64.b64encode(Path(image).read_bytes()).decode()
         content.insert(0, {"type": "image_url", "image_url": {"url": f"data:image/{kind};base64,{data}"}})
-    body = {"model": "glimmer", "messages": [{"role": "user", "content": content}], "max_tokens": max_tokens, "cache_prompt": False, **SAMPLING}
+    body = {
+        "model": "glimmer",
+        "messages": [{"role": "user", "content": content}],
+        "max_tokens": max_tokens,
+        "cache_prompt": False,
+        **SAMPLING,
+    }
     seen = server.log.stat().st_size
     start = time.perf_counter()
-    request = urllib.request.Request(server.url + "/v1/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json"})
+    request = urllib.request.Request(
+        server.url + "/v1/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json"}
+    )
     reply = json.load(urllib.request.urlopen(request, timeout=600))
     seconds = time.perf_counter() - start
     log = server.log.read_bytes()[seen:].decode(errors="replace")
@@ -97,8 +106,13 @@ def lowest_ram():
 
 def memory_check(only):
     image = RAW / "clean" / "top-desktop.png"
-    configs = {"text": None, "1024": ["--image-max-tokens", "1024"], "2048": ["--image-max-tokens", "2048"], "4096": ["--image-max-tokens", "4096"],
-               "2048-cpu": ["--image-max-tokens", "2048", "--no-mmproj-offload"]}
+    configs = {
+        "text": None,
+        "1024": ["--image-max-tokens", "1024"],
+        "2048": ["--image-max-tokens", "2048"],
+        "4096": ["--image-max-tokens", "4096"],
+        "2048-cpu": ["--image-max-tokens", "2048", "--no-mmproj-offload"],
+    }
     lowest = lowest_ram()
     for label in only or configs:
         extra = configs[label]
@@ -153,10 +167,10 @@ def found_json(text):
         return None
 
 
-def scored(tokens, jobs, name):
+def scored(tokens, jobs, name, place=CPU):
     """jobs: (row, prompt, picture). One server for all of them; stops if free memory falls below 2 GiB."""
     lowest, out = lowest_ram(), RAW / f"{name}.jsonl"
-    with Server([*CPU, str(tokens)], label=name) as s:
+    with Server([*place, str(tokens)], label=name) as s:
         ask(s, "Say hello.", max_tokens=20)
         for row, prompt, picture in jobs:
             r = ask(s, prompt, picture)
@@ -184,21 +198,35 @@ def document():
         scored(tokens, [({"tokens_limit": tokens, "run": run}, DOCUMENT, page) for run in (1, 2, 3)], f"document-{tokens}")
 
 
+def card():
+    """Not part of the plan: the document again with the projector on the card, to compare speed, memory and answers."""
+    scored(
+        2048,
+        [({"tokens_limit": 2048, "run": run}, DOCUMENT, RAW / "private" / "resume.png") for run in (1, 2, 3)],
+        "document-2048-card",
+        CPU[1:],
+    )
+
+
 def road():
     index = json.loads((RAW / "private" / "road" / "index.json").read_text())
-    jobs = [({**p, "run": run}, index["rule"] + ROAD_ANSWER, RAW / "private" / "road" / f"{p['n']:02}.jpg") for run in (1, 2) for p in index["pictures"]]
+    jobs = [
+        ({**p, "run": run}, index["rule"] + ROAD_ANSWER, RAW / "private" / "road" / f"{p['n']:02}.jpg")
+        for run in (1, 2)
+        for p in index["pictures"]
+    ]
     scored(2048, jobs, "road")
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("what", choices=("memory", "site", "document", "road"))
+    p.add_argument("what", choices=("memory", "site", "document", "road", "card"))
     p.add_argument("rest", nargs="*")
     a = p.parse_args()
     if a.what == "memory":
         memory_check(a.rest)
     else:
-        {"site": site, "document": document, "road": road}[a.what]()
+        {"site": site, "document": document, "road": road, "card": card}[a.what]()
 
 
 if __name__ == "__main__":

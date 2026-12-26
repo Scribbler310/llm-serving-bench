@@ -225,3 +225,23 @@ Requirements: open license, a family readers recognize, an instruct model, small
   - Glimmer is at the ceiling. These tasks can no longer show whether `medium` or a larger file helps; that needs harder tasks.
   - The agent tasks and the failure labels come from this project's own author and agent.
 - **Launch command:** unchanged from D7.1, with `"reasoning_effort": "low"`.
+
+## 2026-12-26 D9.1: Pictures with the daily model (rules fixed in PLAN-phase9.md before the scored runs)
+
+- **Question:** is Glimmer 1.5 with its image projector good enough for website checks, documents and road pictures?
+- **Results ([results/phase9/table.md](../results/phase9/table.md)) against the rules:**
+  - **Documents: usable daily,** at 2,048 tokens per picture. 162 of 162 fields and numbers over three runs, nothing invented. At the default 1,024 it misreads numbers, so the flag matters more than anything else here.
+  - **Website checks: usable with verification.** It found 19 of 24 planted problems (79%), but only 3 of its 14 findings on the live site were real. Check every contrast complaint with a tool, and do not rely on it for small shifts on wide screens.
+  - **Road pictures: not usable.** 4 of 10 floods. The trained flood model stays.
+  - **Floor plans:** not tested, no plans available.
+- **Engine:** b13718 in its own folder. b13468 does not know the 1.5 projector. The text setup keeps b13468, its port and its settings.
+- **Projector file:** unsloth's Q8_0. bartowski's file has 1.5 in its name but is marked as the 1.0 type.
+- **CPU or card:** the scored runs used the CPU, by the rule agreed before (a spill means CPU). Measured afterwards, the card is faster (48 against 64 s per page) and leaves more RAM free (6.4 against 5.7 GiB), although 0.8 to 1.0 GiB sits in shared memory. **The launch command uses the card.** This departs from the agreed rule, on evidence from the document test and the speed checks. If the PC gets slow, add `--no-mmproj-offload`.
+- **Context:** 32K. With 64K the card would need about 0.4 GiB more, and it is already full.
+- **Launch command (PowerShell, from the repo folder).** Stop the text server first; both do not fit on the card.
+
+  ```powershell
+  . .\tools\rocm-env.ps1
+  .\vendor\rocm-vision\llama-server.exe -m models\gguf\Muse-Glimmer-1.5-30B-IQ3_XXS.gguf --mmproj models\gguf\mmproj-Muse-Glimmer-1.5-30B-Q8_0.gguf --image-max-tokens 2048 -dev ROCm0 -ngl 99 -fa on --fit off --cache-ram 0 -ctxcp 4 -c 32768 -np 1 --jinja --host 127.0.0.1 --port 18092 --alias glimmer-vision --reasoning-effort low --temp 1.0 --top-p 0.95 --top-k 64 --min-p 0.0
+  # Then open http://127.0.0.1:18092 and drop a picture into the chat.
+  ```
