@@ -1,0 +1,14 @@
+[
+ {"name":"top","selector":"body","offset":{"desktop":0,"mobile":0},"check":"label wrapping",
+  "css":{"desktop":"main .nb-btn.primary{white-space:normal!important;width:6.2rem!important;height:auto!important;text-align:center}","mobile":"main .nb-btn.primary{white-space:normal!important;width:5.6rem!important;height:auto!important;text-align:center}"}},
+ {"name":"projects","selector":"#projects","offset":{"desktop":20,"mobile":0},"check":"contrast",
+  "css":{"desktop":"#projects p{color:#3f444b!important}","mobile":"#projects p{color:#3f444b!important}"}},
+ {"name":"cards","selector":"article.nb-card","offset":{"desktop":190,"mobile":170},"check":"spacing",
+  "css":{"desktop":"article.nb-card ul[aria-label=Results] li:nth-child(1){margin-right:44px}","mobile":"article.nb-card ul[aria-label=Results] li:nth-child(1){margin-bottom:34px}"}},
+ {"name":"when","selector":"#when","offset":{"desktop":0,"mobile":0},"check":"alignment",
+  "css":{"desktop":"#when li:nth-child(3){transform:translateX(24px)}","mobile":"#when li:nth-child(2){transform:translateX(24px)}"}},
+ {"name":"skills","selector":"#skills","offset":{"desktop":0,"mobile":0},"check":"overlap",
+  "css":{"desktop":"#skills h2+p{transform:translateY(-46px)}","mobile":"#skills h2+p{transform:translateY(-40px)}"}},
+ {"name":"contact","selector":"footer","offset":{"desktop":700,"mobile":790},"check":"overflow",
+  "css":{"desktop":"#contact a[href*='github.com']{width:calc(100% + 90px)!important}","mobile":"#contact a[href*='github.com']{width:calc(100% + 90px)!important}"}}
+]
