@@ -1,0 +1,35 @@
+{"model": "gptoss", "kind": "load", "context": 32768, "Shared": 0.18, "All": 14.7, "Dedicated": 12.79, "FreeRam": 4.7, "at": "2026-12-25T20:24:18"}
+{"model": "gptoss", "kind": "load", "context": 65536, "Shared": 0.21, "All": 15.19, "Dedicated": 13.28, "FreeRam": 4.7, "at": "2026-12-25T20:24:38"}
+{"model": "gptoss", "kind": "prompt32k", "context": 65536, "run": 1, "prompt_tokens": 31824, "ttft_s": 7.13, "prefill_tok_s": 4464, "completion_tokens": 400, "decode_tok_s": 87.2, "at": "2026-12-25T20:24:50"}
+{"model": "gptoss", "kind": "prompt32k", "context": 65536, "run": 2, "prompt_tokens": 31824, "ttft_s": 7.13, "prefill_tok_s": 4462, "completion_tokens": 400, "decode_tok_s": 86.9, "at": "2026-12-25T20:25:01"}
+{"model": "gptoss", "kind": "prompt32k", "context": 65536, "run": 3, "prompt_tokens": 31824, "ttft_s": 7.15, "prefill_tok_s": 4452, "completion_tokens": 400, "decode_tok_s": 86.9, "at": "2026-12-25T20:25:13"}
+{"model": "gptoss", "kind": "after32k", "context": 65536, "Shared": 0.21, "All": 15.2, "Dedicated": 13.29, "FreeRam": 4.8, "at": "2026-12-25T20:25:17"}
+{"model": "heretic", "kind": "load", "context": 32768, "Shared": 0.15, "All": 13.61, "Dedicated": 11.69, "FreeRam": 6, "at": "2026-12-25T20:25:51"}
+{"model": "heretic", "kind": "load", "context": 65536, "Shared": 0.18, "All": 14.1, "Dedicated": 12.18, "FreeRam": 5.8, "at": "2026-12-25T20:26:08"}
+{"model": "heretic", "kind": "prompt32k", "context": 65536, "run": 1, "prompt_tokens": 31824, "ttft_s": 7.3, "prefill_tok_s": 4360, "completion_tokens": 400, "decode_tok_s": 112.6, "at": "2026-12-25T20:26:19"}
+{"model": "heretic", "kind": "prompt32k", "context": 65536, "run": 2, "prompt_tokens": 31824, "ttft_s": 7.35, "prefill_tok_s": 4329, "completion_tokens": 400, "decode_tok_s": 112.0, "at": "2026-12-25T20:26:30"}
+{"model": "heretic", "kind": "prompt32k", "context": 65536, "run": 3, "prompt_tokens": 31824, "ttft_s": 7.35, "prefill_tok_s": 4332, "completion_tokens": 400, "decode_tok_s": 112.3, "at": "2026-12-25T20:26:40"}
+{"model": "heretic", "kind": "after32k", "context": 65536, "Shared": 0.18, "All": 14.11, "Dedicated": 12.2, "FreeRam": 5.9, "at": "2026-12-25T20:26:44"}
+{"model": "glimmer", "kind": "load", "context": 32768, "Shared": 0.18, "All": 13.14, "Dedicated": 11.22, "FreeRam": 6.8, "at": "2026-12-25T20:30:08"}
+{"model": "glimmer", "kind": "load", "context": 65536, "Shared": 0.21, "All": 13.58, "Dedicated": 11.66, "FreeRam": 6.7, "at": "2026-12-25T20:30:23"}
+{"model": "glimmer", "kind": "prompt32k", "context": 65536, "run": 1, "prompt_tokens": 31994, "ttft_s": 24.23, "prefill_tok_s": 1320, "completion_tokens": 400, "decode_tok_s": 39.2, "at": "2026-12-25T20:30:58"}
+{"model": "glimmer", "kind": "prompt32k", "context": 65536, "run": 2, "prompt_tokens": 31994, "ttft_s": 24.39, "prefill_tok_s": 1312, "completion_tokens": 400, "decode_tok_s": 39.1, "at": "2026-12-25T20:31:32"}
+{"model": "glimmer", "kind": "prompt32k", "context": 65536, "run": 3, "prompt_tokens": 31994, "ttft_s": 24.4, "prefill_tok_s": 1311, "completion_tokens": 400, "decode_tok_s": 39.1, "at": "2026-12-25T20:32:07"}
+{"model": "glimmer", "kind": "after32k", "context": 65536, "Shared": 0.21, "All": 13.59, "Dedicated": 11.67, "FreeRam": 6.7, "at": "2026-12-25T20:32:11"}
+{"model": "gemma", "kind": "load", "context": 32768, "Shared": 0.15, "All": 13.29, "Dedicated": 11.37, "FreeRam": 7.3, "at": "2026-12-25T20:32:27"}
+{"model": "gemma", "kind": "load", "context": 65536, "Shared": 0.18, "All": 13.82, "Dedicated": 11.91, "FreeRam": 7.2, "at": "2026-12-25T20:32:42"}
+{"model": "gemma", "kind": "prompt32k", "context": 65536, "run": 1, "prompt_tokens": 38829, "ttft_s": 37.06, "prefill_tok_s": 1048, "completion_tokens": 400, "decode_tok_s": 44.6, "at": "2026-12-25T20:33:28"}
+{"model": "gemma", "kind": "prompt32k", "context": 65536, "run": 2, "prompt_tokens": 38829, "ttft_s": 36.89, "prefill_tok_s": 1053, "completion_tokens": 400, "decode_tok_s": 44.5, "at": "2026-12-25T20:34:14"}
+{"model": "gemma", "kind": "prompt32k", "context": 65536, "run": 3, "prompt_tokens": 38829, "ttft_s": 38.97, "prefill_tok_s": 996, "completion_tokens": 400, "decode_tok_s": 44.5, "at": "2026-12-25T20:35:02"}
+{"model": "gemma", "kind": "after32k", "context": 65536, "Shared": 0.18, "All": 13.88, "Dedicated": 11.96, "FreeRam": 6.6, "at": "2026-12-25T20:35:06"}
+{"model": "qwen4", "kind": "load", "context": 65536, "Shared": 6.14, "All": 15.66, "Dedicated": 13.85, "FreeRam": 10.5, "at": "2026-12-25T20:35:27"}
+{"model": "qwen4", "kind": "prompt32k", "context": 65536, "run": 1, "prompt_tokens": 34180, "ttft_s": 33.84, "prefill_tok_s": 1010, "completion_tokens": 400, "decode_tok_s": 103.9, "at": "2026-12-25T20:36:05"}
+{"model": "qwen4", "kind": "prompt32k", "context": 65536, "run": 2, "prompt_tokens": 34180, "ttft_s": 32.46, "prefill_tok_s": 1053, "completion_tokens": 400, "decode_tok_s": 103.7, "at": "2026-12-25T20:36:41"}
+{"model": "qwen4", "kind": "prompt32k", "context": 65536, "run": 3, "prompt_tokens": 34180, "ttft_s": 32.46, "prefill_tok_s": 1053, "completion_tokens": 400, "decode_tok_s": 107.8, "at": "2026-12-25T20:37:18"}
+{"model": "qwen4", "kind": "after32k", "context": 65536, "Shared": 6.14, "All": 15.67, "Dedicated": 13.86, "FreeRam": 5.2, "at": "2026-12-25T20:37:22"}
+{"model": "qwen9b", "kind": "load", "context": 32768, "Shared": 0.16, "All": 8, "Dedicated": 6.19, "FreeRam": 12.3, "at": "2026-12-25T20:37:35"}
+{"model": "qwen9b", "kind": "load", "context": 65536, "Shared": 0.19, "All": 9.03, "Dedicated": 7.23, "FreeRam": 12.3, "at": "2026-12-25T20:37:48"}
+{"model": "qwen9b", "kind": "prompt32k", "context": 65536, "run": 1, "prompt_tokens": 34168, "ttft_s": 10.17, "prefill_tok_s": 3358, "completion_tokens": 400, "decode_tok_s": 82.5, "at": "2026-12-25T20:38:03"}
+{"model": "qwen9b", "kind": "prompt32k", "context": 65536, "run": 2, "prompt_tokens": 34168, "ttft_s": 10.15, "prefill_tok_s": 3368, "completion_tokens": 400, "decode_tok_s": 82.4, "at": "2026-12-25T20:38:18"}
+{"model": "qwen9b", "kind": "prompt32k", "context": 65536, "run": 3, "prompt_tokens": 34168, "ttft_s": 10.16, "prefill_tok_s": 3362, "completion_tokens": 400, "decode_tok_s": 82.4, "at": "2026-12-25T20:38:33"}
+{"model": "qwen9b", "kind": "after32k", "context": 65536, "Shared": 0.19, "All": 9.04, "Dedicated": 7.23, "FreeRam": 12.2, "at": "2026-12-25T20:38:37"}

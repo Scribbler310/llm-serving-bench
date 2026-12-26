@@ -2,7 +2,7 @@
 
 Serving and benchmarking an open LLM on a consumer AMD GPU (Radeon RX 9070 XT, 16 GB, RDNA4 / gfx1201): speed and quality across quantization levels and concurrency, a local Kubernetes deployment behind a FastAPI gateway, Prometheus and Grafana monitoring with two SLOs, and CI/CD. No cloud, $0 budget.
 
-**Status:** all five phases done: llama.cpp baseline, quantization sweep, Kubernetes deployment behind a gateway, Prometheus and Grafana with SLO capacity tests, and CI/CD (vLLM deferred, DECISIONS D1.4). A sixth, on coding agents, stopped after its pilot. Default serving quant: **Q4_K_M**. Decisions and their outcomes: [docs/DECISIONS.md](docs/DECISIONS.md).
+**Status:** all five phases done: llama.cpp baseline, quantization sweep, Kubernetes deployment behind a gateway, Prometheus and Grafana with SLO capacity tests, and CI/CD (vLLM deferred, DECISIONS D1.4). A sixth and a seventh compare local models as coding agents in a 13-task pilot. Default serving quant: **Q4_K_M**. Decisions and their outcomes: [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## What I found
 
@@ -11,7 +11,7 @@ Serving and benchmarking an open LLM on a consumer AMD GPU (Radeon RX 9070 XT, 1
 - **Under open-loop traffic, capacity is 1 req/s in the cluster and 2 req/s native** at p95 TTFT 1 s and p95 latency 4 s. Latency, not time to first token, breaks first: requests spread over the server's 16 slots decode at about half their closed-loop speed (Phase 4).
 - **Some fixes did not help, and are kept in the record:** `--no-cache-prompt` changed nothing, and `--kv-unified` queued requests for 15 to 30 s.
 - **Every change is checked on a fresh cluster.** CI deploys the real manifests with a stub model server and runs auth, streaming, rate-limit, load and scrape checks (Phase 5).
-- **A 35B mixture-of-experts model runs a coding agent on the same card, and beats the 9B.** In a 13-task pilot, Qwen4-35B-A3B at 3 bits solved 9 tasks and Qwen3.5 9B solved 3 to 4 (Phase 6). Small sample: it picks a model for this machine, it is not a benchmark score.
+- **Two local models finish 9 of 13 coding tasks on this card, and tokens per second does not say which is quicker.** Muse Glimmer 1.5 30B writes 39 tok/s against 104 for Qwen4-35B-A3B, yet finished twice as many tasks per hour, because its failed attempts were short: 3,215 tokens per solved task against 17,528 (Phases 6 and 7). Small sample: it picks a model for this machine, it is not a benchmark score.
 
 ## Architecture
 
@@ -150,11 +150,34 @@ The 3-bit pack leaves room for other programs, so it went into the pilot: 13 tas
 
 The 9B solved nothing that the larger model did not. With its coding settings, 4 of 13 tasks had a reply that never ended. The planned full run (82 exercises, 20 agent tasks three times) was not done, and the cost of 3-bit against 4-bit on tasks is not measured. The harness, all tasks, the plan with its decision rule, and every problem on the way: [`agentbench/`](agentbench/) and [docs/PLAN-coding-agent.md](docs/PLAN-coding-agent.md).
 
+### More models on the same tasks (Phase 7)
+
+Same 13 tasks, prompts, limits and harness. The decision rule was committed before the first scored run ([DECISIONS D7.1](docs/DECISIONS.md)).
+
+| | Solved | Finished tasks per hour | Tokens per solved task | Writing tok/s | First token, 32K prompt |
+|---|---:|---:|---:|---:|---:|
+| **Muse Glimmer 1.5 30B, IQ3_XXS** | **9 of 13** | **42** | **3,215** | 39 | 24.4 s |
+| Qwen4-35B-A3B, 3-bit (Phase 6) | **9 of 13** | 21 | 17,528 | 104 | 32.5 s |
+| gpt-oss 20B, MXFP4 | 5 of 13 | 78 | 3,454 | 87 | 7.1 s |
+| Qwen3.5 9B, Q4_K_M (Phase 6) | 3 of 13 | 4 | 87,957 | 82 | 10.2 s |
+| gpt-oss 20B "heretic", IQ4_NL | 2 of 13 | 41 | 11,380 | 112 | 7.4 s |
+| Gemma 4 12B, Q6 | 4 of 7, stopped early | 6 | 27,029 | 45 | 37.1 s |
+
+- **Daily driver: Glimmer.** It fits on the card with 64K of context (11.7 GiB) and leaves just over 6 GiB of RAM free.
+- **It is not faster at a task both can do.** On the 7 tasks both solved, Qwen4 needed 187 s and Glimmer 294 s. Qwen4 lost its lead on four long attempts that failed, 63% of its time.
+- **Tasks per hour alone misleads:** stock gpt-oss leads that column with 5 of 13 solved, because it also fails fast.
+- **The exercises partly measure guessing.** Two of Glimmer's four failures pass every test once only the input or output format is changed, a format the task never shows. 11 of the 12 exercises that Glimmer and Qwen4 solved needed the retry with the test output.
+
+Full tables, failure causes and memory: [results/phase7/table.md](results/phase7/table.md).
+
 ## Limitations
 
 - One machine and one consumer GPU, under Windows; the cluster is kind on Docker Desktop, not a multi-node cluster.
 - The model is small (4B, plus a 9B check); answers are fixed at 128 tokens, and prompts are short chat questions.
 - The gateway's rate limit is per replica (in memory), so with 2 replicas a key gets twice the configured limit (GUIDE 5.2).
+- The coding results are 13 tasks with one run each: a lead of one or two tasks is within chance, and the time gap between Glimmer and Qwen4 rests on a few long tasks. Ten of the tasks are public exercises the models may have seen.
+- The coding comparison is between whole setups. Qwen4 runs on Caldera and the others on llama.cpp, at different quantizations. The two gpt-oss files differ in quantization as well as in the removed refusals, so their gap cannot be assigned to either.
+- Models with thinking levels ran on `low`; more thinking may change the order.
 - Why decode steps get faster as more requests share them (GUIDE 4.5) is measured but not explained.
 
 ## Reproduce

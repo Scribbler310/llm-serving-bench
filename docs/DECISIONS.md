@@ -187,3 +187,25 @@ Requirements: open license, a family readers recognize, an instruct model, small
 - **Rule, hard-problem model:** a candidate is picked for occasional hard problems only if it finishes **at least 10 of 13** and at least 2 of the 4 tasks Qwen4 failed (`python/react`, `python/paasio`, `javascript/rest-api`, `javascript/zipper`). Otherwise there is no separate hard-problem model.
 - **Reported separately:** wrong answers, out of time, endless replies, malformed tool calls and engine errors. An engine error counts as not finished and is not quietly rerun.
 - **What this cannot show:** with 13 tasks and one run each, a lead of one or two tasks is within chance. The 4 "hard" tasks are the ones Qwen4 failed once, which favours every other model on them. Qwen4 runs on a different engine (Caldera), so this compares whole setups. The gpt-oss pair differs in quantization as well as in the removed refusals, so it tests both together.
+- **Outcome (2026-12-25, [results/phase7/table.md](../results/phase7/table.md)):**
+  - **Daily driver: Muse Glimmer 1.5 30B IQ3_XXS, thinking `low`.** 9 of 13 solved, 42 finished tasks per hour, 3 of 3 agent tasks, at least 6.3 GiB of RAM free. It meets every condition. Qwen4 also solved 9, at 21 per hour.
+  - **Hard-problem model: none.** Nobody reached 10 of 13. Glimmer solved two of the four tasks Qwen4 failed (`react`, `zipper`) and failed two that Qwen4 solved (`alphametics`, `state-of-tic-tac-toe`). Together they solved 11, so trying the other model when the tests fail is a sensible habit, but the rule does not pick it.
+  - **gpt-oss:** stock 5 of 13, heretic 2 of 13. The two files differ in the removed refusals and in the quantization (MXFP4 against IQ4_NL), so the gap cannot be put down to either one.
+  - **Gemma** was stopped by the user after 7 tasks (4 solved). It had already failed an agent task by running out of steps, so it could no longer be the daily driver.
+- **How firm this is:**
+  - The memory margin is thin. 6.3 GiB against a limit of 6 was measured while the user was closing programs; with a browser and an editor open Glimmer may miss its own rule. Phase 8 measures that.
+  - The time advantage rests on a few long tasks: on the 7 tasks both solved, Qwen4 was faster (187 against 294 s). Glimmer is ahead because it fails cheaply.
+  - Two of Glimmer's four failures were format guesses, not coding errors, and most solved exercises needed the retry. Phase 8 shows the tests.
+  - Phase 2 found that quality breaks at 3 bits, but on a 4B model. That may not carry over to a 30B model, and none of the four failures points clearly at the quantization.
+- **Launch commands** (Windows, from the repository folder in PowerShell):
+
+  ```powershell
+  # Daily driver. rocm-env.ps1 is needed: without it llama-server runs on the CPU and says nothing.
+  . .\tools\rocm-env.ps1
+  .\vendor\rocm\llama-server.exe -m models\gguf\Muse-Glimmer-1.5-30B-IQ3_XXS.gguf -dev ROCm0 -ngl 99 -fa on --fit off --cache-ram 0 -ctxcp 4 -c 65536 -np 1 --jinja --host 127.0.0.1 --port 18091
+  # Per request: "reasoning_effort": "low", "temperature": 1.0, "top_p": 0.95, "top_k": 64, "min_p": 0.0
+
+  # Second opinion: Qwen4 on Caldera, port 18090 (settings in vendor\cfg-c.json)
+  python vendor\serve.py cfg-c.json qwen4.log
+  # Per request: "reasoning_effort": "low", "temperature": 1.0, "top_p": 0.95, "top_k": 20
+  ```
